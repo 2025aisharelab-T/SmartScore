@@ -315,14 +315,18 @@
     evaluators.forEach(ev => {
       if (ev.excluded || !ev.hasImage) return;
       const phase = ev.batch && ev.batch.state;
-      if (phase === 'queued' || phase === 'reading') return;
+      const pending = phase === 'queued' || phase === 'reading';
       vendors.forEach(v => {
         const s = recordOf(state, ev, v);
-        const why = columnBlocker(s, criteria) || (phase === 'failed' && !(s && s.confirmed) ? 'unread' : '');
+        // 판독 대기 중인 시트는 사람이 손댄 열만 목록에 올린다.
+        if (pending && !(s && (s.edited || s.confirmed))) return;
+        const unread = (pending || phase === 'failed') && !(s && s.confirmed);
+        const why = columnBlocker(s, criteria) || (unread ? 'unread' : '');
         if (!why) return;
         const base = { evaluatorId: ev.id, vendorId: v.id };
         const review = s && s.review;
-        if (why === 'unconfirmed' && review && review.reasons.length && review.reasons.every(r => r.key)) {
+        // 합계란이 공란이면 칸을 나누지 않고 열 전체로 올린다.
+        if (why === 'unconfirmed' && !evaluateScoreStatus(s, criteria).totalBlank && review && review.reasons.length && review.reasons.every(r => r.key)) {
           const keys = [...new Set(review.reasons.map(r => r.key))].filter(k => !(review.done && review.done[k]));
           if (keys.length) { keys.forEach(key => out.push({ ...base, key })); return; }
         }
@@ -346,9 +350,11 @@
 
   function resolveReviewItem(s, criteria, key) {
     if (key) {
-      s.review = s.review || { reasons: [], diffs: {}, note: '', done: {} };
+      // 칸 키로 처리하려면 모든 사유가 칸 단위이고 이 키가 그 중 하나여야 한다. 아니면 아무것도 바꾸지 않는다.
+      const reasons = s.review && s.review.reasons;
+      if (!reasons || !reasons.length || !reasons.every(r => r.key) || !reasons.some(r => r.key === key)) return false;
       s.review.done = { ...(s.review.done || {}), [key]: true };
-      if (s.review.reasons.some(r => r.key && !s.review.done[r.key])) return false;
+      if (reasons.some(r => !s.review.done[r.key])) return false;
     }
     if (!canConfirmColumn(s, criteria)) return false;
     confirmColumn(s);

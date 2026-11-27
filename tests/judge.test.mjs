@@ -390,3 +390,47 @@ test('합계 불일치처럼 칸을 특정할 수 없으면 열 전체', () => {
 test('판독 대기 중인 칸은 검수 목록에 넣지 않는다', () => {
   assert.deepEqual(J.buildReviewQueue(state([person('a', { batch: { state: 'queued' } })], { a: { v1: rec() } })), []);
 });
+
+test('D1: 검수 사유가 키 없는 사유로 바뀌었으면 옛 칸 키로는 확인되지 않고 아무것도 바뀌지 않는다', () => {
+  const s = rec({ unreviewed: { __ai: 'fix' } });
+  s.review = { reasons: [{ code: 'ai-diff', key: null }], diffs: {}, done: {} };
+  const before = structuredClone(s.review);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c1'), false);
+  assert.equal(s.confirmed, false);
+  assert.deepEqual(s.review, before);
+  assert.ok(J.collectBlockers(state([person('a')], { a: { v1: s } })).length > 0);
+});
+
+test('D1: 키 없는 사유와 키 있는 사유가 섞여 있으면 키로 확인하지 않는다', () => {
+  const s = rec({ review: { reasons: [{ code: 'sum', key: null }, { code: 'grade', key: 'c1' }], diffs: {}, done: {} } });
+  const before = structuredClone(s.review);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c1'), false);
+  assert.equal(s.confirmed, false);
+  assert.deepEqual(s.review, before);
+});
+
+test('D1: 사유 목록에 없는 키로는 확인하지 않고 아무것도 바꾸지 않는다', () => {
+  const s = rec({ review: { reasons: [{ code: 'reread-diff', key: 'c1' }], diffs: {}, done: {} } });
+  const before = structuredClone(s.review);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c2'), false);
+  assert.equal(s.confirmed, false);
+  assert.deepEqual(s.review, before);
+  const none = rec();
+  assert.equal(J.resolveReviewItem(none, criteria, 'c1'), false);
+  assert.equal(none.review, undefined);
+});
+
+test('D2: 합계란이 공란인 열은 칸별로 나누지 않고 열 전체 하나로 올린다', () => {
+  const s = rec({ writtenTotal: '', totalBlank: true, unreviewed: { __ai: 'fix' }, review: { reasons: [{ code: 'incomplete', key: '__total' }], diffs: {}, done: {} } });
+  assert.deepEqual(J.buildReviewQueue(state([person('a')], { a: { v1: s } })).map(q => q.key), [null]);
+});
+
+test('D3: 판독 대기 중이어도 사람이 편집한 열은 목록에 올린다', () => {
+  const q = J.buildReviewQueue(state([person('a', { batch: { state: 'queued' } })], { a: { v1: rec({ edited: true }) } }));
+  assert.deepEqual(q.map(x => x.key), [null]);
+});
+
+test('D3: 판독 대기 중이어도 확인된 불일치 열은 목록에 올라 예외 승인을 할 수 있다', () => {
+  const q = J.buildReviewQueue(state([person('a', { batch: { state: 'reading' } })], { a: { v1: rec({ writtenTotal: 95, confirmed: true }) } }));
+  assert.deepEqual(q.map(x => x.key), [null]);
+});
