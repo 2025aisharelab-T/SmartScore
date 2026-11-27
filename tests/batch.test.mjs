@@ -121,3 +121,97 @@ test('남은 장만 이어서 처리', async () => {
   const again = await B.runBatch({ ids: first.remaining, ...harness({}) });
   assert.deepEqual(again.done, ['b']);
 });
+
+// 검수 보정: onState 예외, wait 실패, 미처리 거부
+function scripted(script, { waitMode = 'ok', delays = {} } = {}) {
+  const calls = {}, waits = [];
+  return {
+    calls, waits,
+    process: async id => {
+      calls[id] = (calls[id] || 0) + 1;
+      await new Promise(r => setTimeout(r, delays[id] === undefined ? 1 : delays[id]));
+      const next = (script[id] || []).shift();
+      if (next instanceof Error) throw next;
+      return { state: next || 'pass' };
+    },
+    wait: ms => {
+      waits.push(ms);
+      if (waitMode === 'throw') throw new Error('wait boom');
+      if (waitMode === 'reject') return Promise.reject(new Error('wait boom'));
+      return Promise.resolve();
+    }
+  };
+}
+function assertPartition(r, ids) {
+  assert.deepEqual([...r.done, ...r.failed, ...r.remaining].sort(), [...ids].sort());
+}
+function within(p, ms = 2000) {
+  let t;
+  const limit = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${ms}ms 안에 끝나지 않음`)), ms); });
+  return Promise.race([p, limit]).finally(() => clearTimeout(t));
+}
+async function unhandledDuring(fn) {
+  const seen = [], on = reason => seen.push(reason);
+  process.on('unhandledRejection', on);
+  try { await fn(); await new Promise(r => setTimeout(r, 30)); }
+  finally { process.off('unhandledRejection', on); }
+  return seen;
+}
+const throwOn = (state) => (id, st) => { if (st === state) throw new Error(`ui ${state}`); };
+
+test('onState 가 reading 에서 던져도 배치는 끝까지 간다', async () => {
+  const s = scripted({});
+  const r = await within(B.runBatch({ ids: ['a', 'b', 'c', 'd'], ...s, onState: throwOn('reading') }));
+  assertPartition(r, ['a', 'b', 'c', 'd']);
+  assert.deepEqual([...r.done].sort(), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.stopped, null);
+  assert.deepEqual([s.calls.a, s.calls.b, s.calls.c, s.calls.d], [1, 1, 1, 1]);
+});
+
+test('onState 가 pass 에서 던져도 같은 장을 done 과 failed 에 같이 넣지 않는다', async () => {
+  const s = scripted({});
+  const r = await within(B.runBatch({ ids: ['a', 'b', 'c', 'd'], ...s, onState: throwOn('pass') }));
+  assertPartition(r, ['a', 'b', 'c', 'd']);
+  assert.deepEqual([...r.done].sort(), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.stopped, null);
+  assert.deepEqual([s.calls.a, s.calls.b, s.calls.c, s.calls.d], [1, 1, 1, 1]);
+});
+
+test('한도 오류 중 onState 가 queued 에서 던져도 대기하고 이어서 처리', async () => {
+  const s = scripted({ a: [err('quota')] });
+  const r = await within(B.runBatch({ ids: ['a', 'b', 'c'], ...s, onState: throwOn('queued') }));
+  assertPartition(r, ['a', 'b', 'c']);
+  assert.deepEqual([...r.done].sort(), ['a', 'b', 'c']);
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.stopped, null);
+  assert.deepEqual(s.waits, [60000]);
+  assert.deepEqual([s.calls.a, s.calls.b, s.calls.c], [2, 1, 1]);
+});
+
+for (const waitMode of ['reject', 'throw']) {
+  test(`대기 함수가 ${waitMode} 해도 배치는 중단 상태로 resolve 하고 미처리 거부가 없다`, async () => {
+    const s = scripted({ a: [err('quota')] }, { waitMode });
+    const seen = await unhandledDuring(async () => {
+      const r = await within(B.runBatch({ ids: ['a', 'b', 'c', 'd', 'e'], ...s }));
+      assert.equal(r.stopped.kind, 'quota');
+      assertPartition(r, ['a', 'b', 'c', 'd', 'e']);
+      assert.deepEqual(s.waits, [60000]);
+      assert.equal(s.calls.c, undefined);
+    });
+    assert.deepEqual(seen, []);
+  });
+
+  test(`첫 장이 아직 도는 중 두 번째 장 한도 오류 + 대기 ${waitMode} 면 첫 장만 끝내고 중단`, async () => {
+    const s = scripted({ b: [err('quota')] }, { waitMode, delays: { a: 40 } });
+    const seen = await unhandledDuring(async () => {
+      const r = await within(B.runBatch({ ids: ['a', 'b', 'c', 'd'], ...s }));
+      assert.equal(r.stopped.kind, 'quota');
+      assert.deepEqual(r.done, ['a']);
+      assert.deepEqual(r.remaining, ['b', 'c', 'd']);
+      assert.equal(s.calls.c, undefined);
+    });
+    assert.deepEqual(seen, []);
+  });
+}

@@ -79,32 +79,38 @@
   async function runBatch({ ids, process, wait, onState = () => {}, concurrency = 2, quotaWaitMs = 60000, maxQuotaWaits = 2 }) {
     const queue = [...ids], done = [], failed = [];
     let limit = concurrency, waits = 0, pause = null, stopped = null;
+    // 화면 갱신 예외가 배치 상태를 바꾸지 않도록 감싼다.
+    const emit = (...a) => { try { onState(...a); } catch (_) { /* 표시 실패는 무시 */ } };
 
     async function worker(slot) {
       while (!stopped && slot < limit) {
         if (pause) { await pause; continue; }
         const id = queue.shift();
         if (id === undefined) return;
-        onState(id, 'reading');
+        emit(id, 'reading');
         try {
           const result = await process(id);
           done.push(id); waits = 0;
-          onState(id, (result && result.state) || 'check');
+          emit(id, (result && result.state) || 'check');
         } catch (e) {
           const stop = () => { stopped = stopped || { kind: e.kind, message: e.message }; };
           if (e.kind === 'quota' && !e.noFreeQuota) {
-            queue.unshift(id); onState(id, 'queued', e.message);
+            queue.unshift(id); emit(id, 'queued', e.message);
             if (!pause && !stopped) {
               if (waits >= maxQuotaWaits) stop();
               else {
                 waits++; limit = 1;
-                pause = Promise.resolve(wait(e.retrySec ? e.retrySec * 1000 : quotaWaitMs)).then(() => { pause = null; });
+                // wait 이 던지거나 거부해도 둘 다 여기서 처리해 배치 전체로 번지지 않게 한다.
+                let p;
+                try { p = Promise.resolve(wait(e.retrySec ? e.retrySec * 1000 : quotaWaitMs)); }
+                catch (w) { p = Promise.reject(w); }
+                pause = p.then(() => { pause = null; }, () => { stop(); pause = null; });
               }
             }
           } else if (e.kind === 'quota' || STOP_KINDS.has(e.kind)) {
-            queue.unshift(id); onState(id, 'queued', e.message); stop();
+            queue.unshift(id); emit(id, 'queued', e.message); stop();
           } else {
-            failed.push(id); onState(id, 'failed', e.message);
+            failed.push(id); emit(id, 'failed', e.message);
           }
         }
       }
