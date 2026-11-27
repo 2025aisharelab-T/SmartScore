@@ -38,6 +38,7 @@
   <!-- xlsx-js-style: SheetJS with cell styles (center alignment, borders, header colors) for the multi-sheet Excel export -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script src="js/judge.js"></script>
+  <script src="js/batch.js"></script>
 
   <style>
     /* Custom Scrollbar & Mobile Optimizations */
@@ -1747,6 +1748,31 @@
       return [...out];
     }
 
+    // AI 판독 기록은 검사만 한다. 값은 바꾸지 않고, 합계를 맞추는 대체값은 '수정 후보'로만 남긴다.
+    function inspectAiRecord(s, opts) {
+      const criteria = AppState.settings.criteria;
+      const st = refreshScoreStatus(s);
+      const logs = [];
+      if (st.sumDiffers) {
+        criteria.forEach(c => {
+          const set = rubricSet(c), cur = parseFloat(s.items[c.id]);
+          digitVariants(cur).forEach(to => {
+            if (to > 0 && to <= c.maxScore && (!set.length || set.includes(to)) && r4(st.calculatedSum - cur + to) === r4(st.writtenTotal))
+              logs.push(`수정 후보: [${c.name}] ${cur} → ${to} (원본 확인 필요)`);
+          });
+        });
+      }
+      s.stages = [
+        { n: 1, state: st.hasEmpty || st.sumDiffers ? 'fail' : 'pass', note: st.hasEmpty ? '빈 항목 있음' : st.sumDiffers ? `항목 합계 ${st.calculatedSum} ≠ 표기 총점 ${st.writtenTotal}` : '합계 대조 통과' },
+        { n: 2, state: 'skip', note: 'AI 판독 — 재판독 비교는 판독 시 수행' },
+        { n: 3, state: 'skip', note: 'AI 판독값은 자동 보정하지 않음' }
+      ];
+      s.logs = logs;
+      s.passStage = st.isValid ? 1 : 0;
+      if (!opts.noSave) saveAppState();
+      return s;
+    }
+
     /*
      * opts.reread = { ran, cells, changed }  — set by the OCR pipeline when it re-read unread cells (pass 2).
      * opts.noSave — skip persisting (batch callers save once).
@@ -1760,6 +1786,7 @@
      */
     function run3StageInspectionForVendor(evaluatorId, vendorId, forceLocal = false, opts = {}) {
       const s = ensureScoreSlot(evaluatorId, vendorId);
+      if (s.source === 'gemini') return inspectAiRecord(s, opts);
       const criteria = AppState.settings.criteria;
       const logs = [];
       const stages = [
@@ -2256,7 +2283,7 @@
         return { x: (x0 - padX) / 1000 * W, y: (y0 - padY) / 1000 * H, w: (w + 2 * padX) / 1000 * W, h: (h + 2 * padY) / 1000 * H };
       };
       vendors.forEach((v, idx) => {
-        const pV = list.find(x => x && String(x.code).trim() === String(v.code).trim()) || list[idx];
+        const pV = SSJudge.matchColumns(vendors, list)[idx].data;
         if (!pV) return;
         criteria.forEach((c, k) => {
           const r = toRect(Array.isArray(pV.boxes) ? pV.boxes[k] : null);
@@ -2492,11 +2519,15 @@
 
     function summarizeGeminiFailures(failures) {
       const pick = ['quota', 'busy', 'model'].map(k => failures.find(f => f.kind === k)).find(Boolean) || failures[0];
-      if (!pick) return new GeminiError('model', '이 API Key로 사용할 수 있는 Gemini 모델을 찾지 못했습니다.', '', { failures });
+      // 일괄 처리(SSBatch.runBatch)가 대기할지 멈출지 정할 때 쓴다. 모든 한도 실패가 '배정 없음'일 때만 noFreeQuota.
+      const quota = failures.filter(f => f.kind === 'quota');
+      const waitSecs = quota.map(f => f.retrySec).filter(Boolean);
+      const extra = { failures, noFreeQuota: quota.length > 0 && quota.every(f => f.noFreeQuota), retrySec: waitSecs.length ? Math.min(...waitSecs) : null };
+      if (!pick) return new GeminiError('model', '이 API Key로 사용할 수 있는 Gemini 모델을 찾지 못했습니다.', '', extra);
       let msg = pick.message;
       if (pick.kind === 'quota') msg += ' 무료 키는 분당·하루 요청 수가 적습니다. 잠시 후 다시 시도하거나 Google AI Studio에서 결제(유료 등급)를 연결해 주세요.';
       return new GeminiError(pick.kind, `${msg} (시도한 모델: ${failures.map(f => f.model).join(', ')})`,
-        failures.map(f => `${f.model}: ${f.detail}`).join(' | '), { failures });
+        failures.map(f => `${f.model}: ${f.detail}`).join(' | '), extra);
     }
 
     function sleepMs(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -2521,7 +2552,7 @@
             await sleepMs(e.retrySec * 1000);
             continue;
           }
-          failures.push({ model, kind: e.kind, message: e.message, detail: e.detail, noFreeQuota: !!e.noFreeQuota });
+          failures.push({ model, kind: e.kind, message: e.message, detail: e.detail, noFreeQuota: !!e.noFreeQuota, retrySec: e.retrySec || null });
           if (!GEMINI_FALLBACK_KINDS.has(e.kind)) { e.failures = failures; throw e; }
           return null;
         }
@@ -2797,70 +2828,72 @@
         (c.rubric ? ` (수=${c.rubric.su}점, 우=${c.rubric.woo}점)` : '')).join('\n');
       const vendorText = vendors.map(v => v.code).join(', ');
 
-      const systemPrompt = '당신은 대한민국 공공기관 제안평가 수기 평가표를 판독하는 OCR 엔진입니다. 보이는 글자를 그대로 옮겨 적고 추측하지 마세요. 읽을 수 없거나 비어 있는 칸은 null로 두세요. 설명 없이 JSON만 출력하세요.';
+      const systemPrompt = '당신은 대한민국 공공기관 제안평가 수기 평가표를 판독하는 OCR 엔진입니다. 적힌 그대로 옮기세요. 빠진 숫자나 총점을 계산하거나 추측해 채우지 마세요. 읽을 수 없거나 비어 있으면 null. 설명 없이 JSON만 출력하세요.';
       const userPrompt = `평가표 사진을 읽어 JSON으로 답하세요.
 
 평가항목 (표의 위에서 아래 순서):
 ${critText}
 
-제안사 열 (표의 왼쪽에서 오른쪽 순서): ${vendorText}
+제안사 열 기호: ${vendorText}
 
 규칙:
-- raw: 각 칸에 손으로 적힌 내용을 그대로 옮긴 문자열 (예: "우 18", "수(20)", "22.5", "우"). 비어 있으면 null.
-- scores: 각 칸의 점수 숫자. 숫자가 적혀 있으면 그 숫자, "수"/"우"만 적혀 있으면 위 배점표대로 환산. 읽을 수 없으면 null.
-- writtenTotal: '합계' 행에 손으로 적힌 숫자. 비어 있으면 null. 항목 점수를 더해서 채우지 마세요.
-- rawTotal: 합계 칸에 적힌 내용을 그대로 옮긴 문자열. 비어 있으면 null.
-- boxes: 각 점수 칸(평가항목 순서)의 위치 [ymin, xmin, ymax, xmax]. 사진 전체를 0~1000으로 본 정수 좌표. 칸을 찾을 수 없으면 null.
-- totalBox: 합계 칸의 위치 [ymin, xmin, ymax, xmax] (같은 좌표계). 찾을 수 없으면 null.
+- code: 그 열의 머리글에 실제로 보이는 기호. 보이지 않으면 null. 열 순서로 추측하지 마세요.
+- cells: 평가항목 순서. 각 칸은 {"raw","grade","number"}.
+  - raw: 손으로 적힌 내용 그대로 (예: "우 18", "수(20)", "22.5", "우"). 비어 있으면 null.
+  - grade: 적힌 등급 "수" 또는 "우". 등급 글자가 없으면 null.
+  - number: 손으로 적힌 숫자. 숫자가 없으면 null. 등급을 점수로 바꿔 넣지 마세요.
+- total: '합계' 행. {"raw","number"}. 비어 있으면 둘 다 null. 항목 점수를 더해 채우지 마세요.
+- boxes: 각 점수 칸(평가항목 순서)의 위치 [ymin, xmin, ymax, xmax]. 사진 전체를 0~1000으로 본 정수 좌표. 찾을 수 없으면 null.
+- totalBox: 합계 칸의 위치 (같은 좌표계). 찾을 수 없으면 null.
 - name / affiliation / position: 하단 '심사위원 : 소속 … 직위 … 성명 …' 란의 손글씨.
 
 JSON 형식:
 {
-  "name": "성명",
-  "affiliation": "소속",
-  "position": "직위",
+  "name": "성명", "affiliation": "소속", "position": "직위",
   "vendors": [
-    { "code": "${vendors[0] ? vendors[0].code : '①'}", "raw": [${criteria.map(() => '"..."').join(', ')}], "scores": [${criteria.map(() => '숫자').join(', ')}], "writtenTotal": 숫자또는null, "rawTotal": "...", "boxes": [${criteria.map(() => '[ymin,xmin,ymax,xmax]').join(', ')}], "totalBox": [ymin,xmin,ymax,xmax] }
+    { "code": "기호 또는 null", "cells": [${criteria.map(() => '{"raw":"...","grade":"수|우|null","number":0}').join(', ')}], "total": {"raw":"...","number":0}, "boxes": [${criteria.map(() => '[ymin,xmin,ymax,xmax]').join(', ')}], "totalBox": [ymin,xmin,ymax,xmax] }
   ]
 }`;
       return await callGeminiVisionApi(base64WithPrefix, systemPrompt, userPrompt);
     }
 
-    // Applies a Gemini reading. Values are NOT trusted: they are marked unreviewed and cross-checked by pass 1-3.
-    function applyGeminiResultToEvaluator(ev, parsed) {
-      const criteria = AppState.settings.criteria, vendors = AppState.settings.vendors;
-      if (parsed && parsed.name && String(parsed.name).trim()) {
-        ev.realName = String(parsed.name).trim().replace(/[^가-힣A-Za-z\s]/g, '').trim();
-        ev.affiliation = String(parsed.affiliation || '').trim();
-        ev.position = String(parsed.position || '').trim();
-        ev.mappedName = ev.realName ? `평가위원 ${ev.code} (${ev.realName})` : `평가위원 ${ev.code}`;
-      }
-      const list = parsed && Array.isArray(parsed.vendors) ? parsed.vendors : [];
-      let applied = 0;
+    function readSheetWithAi(fullJpeg) {
+      const { criteria, vendors } = AppState.settings;
+      return SSJudge.runSheetReading(() => analyzeSheetWithGemini(fullJpeg), criteria, vendors);
+    }
+
+    // 판정 결과를 점수 기록으로 옮긴다. 값은 첫 판독 그대로이며 앱이 고치지 않는다.
+    function applyJudgedSheet(ev, judged) {
+      const parsed = judged.parsed;
+      ev.realName = String(parsed.name || '').replace(/[^가-힣A-Za-z\s]/g, '').trim();
+      ev.affiliation = String(parsed.affiliation || '').trim();
+      ev.position = String(parsed.position || '').trim();
+      ev.mappedName = ev.realName ? `평가위원 ${ev.code} (${ev.realName})` : `평가위원 ${ev.code}`;
+      ev.nameConfirmed = false;                       // 성명은 대조할 근거가 없어 항상 사람이 확인한다
       AppState.scores[ev.id] = {};
-      vendors.forEach((v, idx) => {
-        const pV = list.find(x => x && String(x.code).trim() === String(v.code).trim()) || list[idx];
+      judged.columns.forEach(col => {
         const s = newScoreRecord();
         s.source = 'gemini';
-        if (pV) {
-          criteria.forEach((c, k) => {
-            const rawTxt = Array.isArray(pV.raw) ? pV.raw[k] : undefined;
-            let val = Array.isArray(pV.scores) ? pV.scores[k] : undefined;
-            if (val === null || val === undefined || val === '') val = (rawTxt !== undefined && rawTxt !== null) ? rawTxt : '';
-            s.items[c.id] = val;
-            if (rawTxt !== undefined && rawTxt !== null) s.rawItems[c.id] = String(rawTxt);
-            if (val !== '') s.unreviewed[c.id] = 'ai';
-          });
-          const wt = pV.writtenTotal;
-          if (wt === null || wt === undefined || wt === '' || isNaN(parseFloat(wt))) s.totalBlank = true;
-          else s.writtenTotal = parseFloat(wt);
-          if (pV.rawTotal !== undefined && pV.rawTotal !== null && String(pV.rawTotal).trim() !== '') s.rawTotal = String(pV.rawTotal);
-          applied++;
+        Object.assign(s, { items: { ...col.items }, rawItems: { ...col.rawItems }, grades: { ...col.grades }, writtenTotal: col.writtenTotal, rawTotal: col.rawTotal, totalBlank: col.totalBlank });
+        Object.keys(col.items).forEach(k => { if (col.items[k] !== '') s.unreviewed[k] = 'ai'; });
+        if (!col.pass) {
+          s.unreviewed['__ai'] = 'fix';
+          col.reasons.forEach(r => { if (r.key && r.key !== '__total') s.flags[r.key] = r.msg; });
+          s.review = { reasons: col.reasons, diffs: col.diffs, note: col.note, done: {} };
         }
-        AppState.scores[ev.id][v.id] = s;
-        run3StageInspectionForVendor(ev.id, v.id, true, { noSave: true });
+        AppState.scores[ev.id][col.vendorId] = s;
+        run3StageInspectionForVendor(ev.id, col.vendorId, true, { noSave: true });
+        if (col.suggestions.length) s.logs = [...col.suggestions, ...s.logs];
+        if (col.note) s.logs = [`⚠️ ${col.note}`, ...s.logs];
       });
-      return applied;
+      return judged.columns.every(c => c.pass) ? 'pass' : 'check';
+    }
+
+    function resetEvaluatorMeta(ev) {
+      ev.nameConfirmed = false;
+      ev.fileHash = '';
+      ev.batch = null;
+      ev.excluded = null;
     }
 
     async function loadBucheonSampleFullSet() {
@@ -3069,6 +3102,7 @@ ${vendorsPrompt}
       activeEv.capturedAt = null;
       activeEv.realName = '';
       activeEv.mappedName = `평가위원 ${activeEv.code}`;
+      resetEvaluatorMeta(activeEv);
       activeEv.affiliation = '';
       activeEv.position = '';
 
@@ -3718,6 +3752,7 @@ rubric이 없으면 null로 두세요.`;
       const activeEv = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       if (!activeEv) return;
       activeEv.realName = val.trim();
+      activeEv.nameConfirmed = !!val.trim();          // 사람이 직접 입력
       activeEv.mappedName = val.trim() ? `평가위원 ${activeEv.code} (${val.trim()})` : `평가위원 ${activeEv.code}`;
       document.getElementById('activeSlotTitle').textContent = activeEv.mappedName;
       saveAppState();
@@ -3754,6 +3789,7 @@ rubric이 없으면 null로 두세요.`;
       activeEv.capturedAt = new Date().toISOString();
       activeEv.realName = defaultName;
       activeEv.mappedName = `평가위원 ${activeEv.code} (${defaultName})`;
+      resetEvaluatorMeta(activeEv);
 
       delete cropCache[activeEv.id];
       AppState.scores[activeEv.id] = {};
@@ -3774,6 +3810,22 @@ rubric이 없으면 null로 두세요.`;
       showToast('샘플 수기 평가표 생성 및 실명 매핑 완료', `${activeEv.mappedName} 데이터가 등록되었습니다.`);
     }
 
+    // 사진 1장 → 격자 감지, 저장용 JPEG, 성명 크롭, 칸 크롭. 화면 요소를 건드리지 않는다.
+    async function prepareSheetPhoto(dataUrl) {
+      const { criteria, vendors } = AppState.settings;
+      const img = await loadImageElement(dataUrl);
+      assertUsablePhoto(img);
+      const work = imageToWorkCanvas(img, 2200);
+      await new Promise(r => setTimeout(r, 20));
+      const loc = locateSheetCells(work, criteria.length, vendors.length);
+      const canvas = loc.ok ? loc.aligned : work;
+      const landscape = canvas.width >= canvas.height;
+      const nameCanvas = cropRectCanvas(canvas, loc.ok ? sheetNameRect(loc) : landscape
+        ? { x: canvas.width * 0.55, y: canvas.height * 0.84, w: canvas.width * 0.4, h: canvas.height * 0.13 }
+        : { x: canvas.width * 0.40, y: canvas.height * 0.10, w: canvas.width * 0.55, h: canvas.height * 0.15 }, 1);
+      return { canvas, loc, fullJpeg: canvas.toDataURL('image/jpeg', 0.88), nameCanvas, cellCrops: loc.ok ? makeCellCrops(loc) : {} };
+    }
+
     /*
      * Registers one photographed sheet:
      *   1) detect the table grid (skew-corrected) and cut real crops of every score cell
@@ -3792,31 +3844,14 @@ rubric이 없으면 null로 두세요.`;
       try {
         const criteria = AppState.settings.criteria, vendors = AppState.settings.vendors;
 
-        setProgress('이미지 불러오는 중...');
-        const img = await loadImageElement(base64);
-        assertUsablePhoto(img);
-        const work = imageToWorkCanvas(img, 2200);
-
-        setProgress('평가표 표(격자) 위치 감지 중...');
-        await new Promise(r => setTimeout(r, 20));
-        const loc = locateSheetCells(work, criteria.length, vendors.length);
-        const sheetCanvas = loc.ok ? loc.aligned : work;
-
+        setProgress('이미지 불러오고 표 위치를 감지하는 중...');
+        const prep = await prepareSheetPhoto(base64);
+        const { loc, nameCanvas, fullJpeg } = prep;
+        const sheetCanvas = prep.canvas;
         const preview = document.getElementById('sheetCanvas');
         preview.width = sheetCanvas.width;
         preview.height = sheetCanvas.height;
         preview.getContext('2d').drawImage(sheetCanvas, 0, 0);
-
-        // name-field crop (kept for the human; local OCR cannot read handwritten names reliably)
-        let nameCanvas;
-        if (loc.ok) {
-          nameCanvas = cropRectCanvas(sheetCanvas, sheetNameRect(loc), 1);
-        } else {
-          const landscape = sheetCanvas.width >= sheetCanvas.height;
-          nameCanvas = cropRectCanvas(sheetCanvas, landscape
-            ? { x: sheetCanvas.width * 0.55, y: sheetCanvas.height * 0.84, w: sheetCanvas.width * 0.4, h: sheetCanvas.height * 0.13 }
-            : { x: sheetCanvas.width * 0.40, y: sheetCanvas.height * 0.10, w: sheetCanvas.width * 0.55, h: sheetCanvas.height * 0.15 }, 1);
-        }
         const nameCropCanvas = document.getElementById('nameCropCanvas');
         nameCropCanvas.width = nameCanvas.width;
         nameCropCanvas.height = nameCanvas.height;
@@ -3827,19 +3862,20 @@ rubric이 없으면 null로 두세요.`;
         activeEv.affiliation = '';
         activeEv.position = '';
         activeEv.mappedName = `평가위원 ${activeEv.code}`;
+        resetEvaluatorMeta(activeEv);
         AppState.scores[activeEv.id] = {};
         vendors.forEach(v => ensureScoreSlot(activeEv.id, v.id));
 
-        const fullJpeg = sheetCanvas.toDataURL('image/jpeg', 0.88);
         let engine = 'none', note = '', localRes = null, aiParsed = null;
 
         if (hasGeminiKey() && AppState.aiEngine.autoOcr !== false) {
           try {
-            setProgress('Gemini Vision AI 판독 중 (성명·점수·총점)...');
-            const parsed = await analyzeSheetWithGemini(fullJpeg);
-            aiParsed = parsed;
-            if (applyGeminiResultToEvaluator(activeEv, parsed) > 0) engine = 'gemini';
-            else note = 'AI 응답에서 제안사 점수를 찾지 못했습니다.';
+            setProgress('Gemini Vision AI 판독 중 (실패 항목이 있으면 한 번 더 읽습니다)...');
+            const judged = await readSheetWithAi(fullJpeg);
+            aiParsed = judged.parsed;
+            applyJudgedSheet(activeEv, judged);
+            engine = 'gemini';
+            if (judged.rereadError) note = `재판독 실패: ${judged.rereadError}`;
           } catch (e) {
             console.warn('Gemini sheet analysis failed:', e);
             note = `AI 호출 실패: ${e.message}`;
@@ -3853,7 +3889,7 @@ rubric이 없으면 null로 두세요.`;
         if (!loc.ok) note = (note ? note + ' · ' : '') + `표 인식 실패(${loc.reason})`;
 
         // Crops from the detected grid; if the grid was not found, from the cell positions the AI reported.
-        let cellCrops = loc.ok ? makeCellCrops(loc) : {};
+        let cellCrops = prep.cellCrops;
         if (!loc.ok && aiParsed) {
           try { cellCrops = makeAiCellCrops(sheetCanvas, aiParsed); } catch (e) { console.warn('AI cell crops failed:', e); }
         }
@@ -3863,6 +3899,7 @@ rubric이 없으면 null로 두세요.`;
         activeEv.hasImage = true;
         activeEv.capturedAt = new Date().toISOString();
         activeEv.engine = engine;
+        activeEv.fileHash = file ? SSBatch.hashBytes(new Uint8Array(await file.arrayBuffer())) : '';
 
         const nameInput = document.getElementById('evaluatorRealNameInput');
         if (nameInput) nameInput.value = activeEv.realName || '';
@@ -3921,6 +3958,8 @@ rubric이 없으면 null로 두세요.`;
         const clean = parsed && parsed.name ? String(parsed.name).replace(/[^가-힣]/g, '') : '';
         if (clean.length >= 2) {
           handleManualNameChange(clean);
+          const target = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
+          if (target) { target.nameConfirmed = false; saveAppState(); }
           document.getElementById('evaluatorRealNameInput').value = clean;
           showToast('성명 판독 완료', `[${clean}] — 크롭과 다르면 직접 고쳐 주세요.`);
         } else {

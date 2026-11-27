@@ -4,7 +4,7 @@
  * Only active when the page is served over http(s); it is not used when index.html is opened as a local file.
  */
 const CACHE = 'smartscore-v7';
-const SHELL = ['./', './index.html', './js/judge.js', './manifest.webmanifest', './icon.svg'];
+const SHELL = ['./', './index.html', './js/judge.js', './js/batch.js', './manifest.webmanifest', './icon.svg'];
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'tessdata.projectnaptha.com', 'unpkg.com'];
 
 self.addEventListener('install', (e) => {
