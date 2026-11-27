@@ -37,6 +37,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <!-- xlsx-js-style: SheetJS with cell styles (center alignment, borders, header colors) for the multi-sheet Excel export -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script src="js/judge.js"></script>
 
   <style>
     /* Custom Scrollbar & Mobile Optimizations */
@@ -1722,63 +1723,7 @@
     // =======================================================================
     // 7.5 SCORE STATUS (single source of truth for every screen / export)
     // =======================================================================
-    function evaluateScoreStatus(scoreObj, criteria) {
-      if (!scoreObj) {
-        return {
-          isValid: false, hasEmpty: true, hasZero: false, hasOverMax: false, isMismatch: false,
-          needsConfirm: false, totalBlank: false, crossChecked: false,
-          statusLabel: '빈값 (오류)', statusType: 'empty',
-          emptyItems: criteria.map(c => c.name), zeroItems: [], calculatedSum: 0, writtenTotal: 0
-        };
-      }
-
-      const items = scoreObj.items || {};
-      let hasEmpty = false, hasZero = false, hasOverMax = false, sum = 0;
-      const emptyItems = [], zeroItems = [];
-
-      criteria.forEach(c => {
-        const raw = items[c.id];
-        const num = isBlank(raw) ? NaN : parseFloat(raw);
-        if (isNaN(num)) { hasEmpty = true; emptyItems.push(c.name); return; }
-        if (num === 0) { hasZero = true; zeroItems.push(c.name); }
-        else if (num > c.maxScore) { hasOverMax = true; }
-        sum += num;
-      });
-
-      const totalGiven = !isBlank(scoreObj.writtenTotal) && !isNaN(parseFloat(scoreObj.writtenTotal));
-      const totalBlank = !!scoreObj.totalBlank && !totalGiven;
-      const totalMissing = !totalGiven && !totalBlank;
-      if (totalMissing) hasEmpty = true;
-      const writtenTotal = totalGiven ? parseFloat(scoreObj.writtenTotal) : 0;
-      if (totalGiven && writtenTotal === 0) hasZero = true;
-
-      const confirmed = !!scoreObj.confirmed;
-      if (confirmed) hasZero = false;                  // a human looked at the paper and accepted the zero
-
-      const calculatedSum = r4(sum);
-      const isMismatch = !hasEmpty && !totalBlank && calculatedSum !== r4(writtenTotal);
-      const crossChecked = !hasEmpty && !totalBlank && !isMismatch;
-
-      // Machine-read values may only skip human review when an independent written total confirms the sum.
-      const unrev = scoreObj.unreviewed || {};
-      const unrevKeys = Object.keys(unrev).filter(k => k === '__total' || criteria.some(c => c.id === k));
-      const hasFix = unrevKeys.some(k => unrev[k] === 'fix');
-      const needsConfirm = !confirmed && unrevKeys.length > 0 && (!crossChecked || hasFix);
-
-      let statusType, statusLabel;
-      if (hasEmpty) { statusType = 'empty'; statusLabel = '오류 (빈값)'; }
-      else if (hasZero) { statusType = 'zero'; statusLabel = '점검필요 (0점)'; }
-      else if (hasOverMax) { statusType = 'over'; statusLabel = '배점초과 (오류)'; }
-      else if (isMismatch) { statusType = 'mismatch'; statusLabel = '점검필요 (불일치)'; }
-      else if (needsConfirm) { statusType = 'unconfirmed'; statusLabel = '확인필요 (OCR 추정)'; }
-      else { statusType = 'valid'; statusLabel = totalBlank ? '검수완료 (합계란 공란)' : '검수완료'; }
-
-      return {
-        isValid: statusType === 'valid',
-        hasEmpty, hasZero, hasOverMax, isMismatch, needsConfirm, totalBlank, crossChecked,
-        statusLabel, statusType, emptyItems, zeroItems, calculatedSum, writtenTotal
-      };
-    }
+    function evaluateScoreStatus(scoreObj, criteria) { return SSJudge.evaluateScoreStatus(scoreObj, criteria); }
 
     function areAllItemsWithinMax(items, criteria) {
       return criteria.every(c => (parseFloat(items[c.id]) || 0) <= c.maxScore);
@@ -3993,6 +3938,7 @@ rubric이 없으면 null로 두세요.`;
       s.edited = true;
       if (s.source === 'none') s.source = 'manual';
       s.confirmed = false;
+      s.exception = null;
       if (critId) { delete s.unreviewed[critId]; delete s.flags[critId]; }
     }
 
@@ -4270,7 +4216,7 @@ rubric이 없으면 null로 두세요.`;
         const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
         if (st.hasEmpty) hasEmpty = true;
         if (st.hasZero) hasZero = true;
-        if (st.isMismatch || st.hasOverMax) hasMismatch = true;
+        if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) hasMismatch = true;
         if (st.statusType === 'unconfirmed') hasUnconf = true;
       });
       if (hasEmpty) return { kind: 'bad', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-rose-600 text-white font-black">빈값오류</span>' };
@@ -4435,6 +4381,7 @@ rubric이 없으면 null로 두세요.`;
         let detail;
         if (st.hasEmpty) detail = `비어 있는 칸이 있습니다: ${st.emptyItems.length ? esc(st.emptyItems.join(', ')) : '표기 총점'}`;
         else if (st.hasOverMax) detail = '배점 한도를 넘는 값이 있습니다.';
+        else if (st.hasGradeConflict) detail = `등급(수/우)과 점수가 다른 항목: <strong>${esc(st.gradeItems.join(', '))}</strong>`;
         else detail = `항목 합계: <strong>${st.calculatedSum}점</strong> vs 표기 총점: <strong>${st.writtenTotal}점</strong> (오차: <strong>${r4(st.calculatedSum - st.writtenTotal)}점</strong>)`;
         if (vendorScore.suspectEvaluatorError) detail += '<br/>개별 점수는 모두 등급표(수/우) 값입니다. <strong>평가위원이 합계를 잘못 더했을 가능성</strong>이 큽니다 — 위원에게 확인하세요.';
         banner.className = 'p-4 rounded-2xl border-2 bg-rose-950/60 border-rose-500 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl';
@@ -4836,7 +4783,7 @@ rubric이 없으면 null로 두세요.`;
         const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
         if (st.hasEmpty) hasEmpty = true;
         if (st.hasZero) hasZero = true;
-        if (st.isMismatch || st.hasOverMax) hasMismatch = true;
+        if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) hasMismatch = true;
         if (st.statusType === 'unconfirmed') hasUnconf = true;
         if (!st.isValid) allOk = false;
       });
