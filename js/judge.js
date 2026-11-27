@@ -254,7 +254,8 @@
       keys.forEach(k => { if (at(c, k) !== at(b, k)) c.diffs[k] = [at(c, k), at(b, k)]; });
       const numKeys = Object.keys(c.diffs);
       const rawKeys = keys.filter(k => rawSig(rawOf(c, k)) !== rawSig(rawOf(b, k)));
-      // 사유 비교는 추가하기 전의 첫 판독 사유와 한다.
+      // 비교와 이월은 추가하기 전의 첫 판독 사유를 기준으로 한다.
+      const origSigs = new Set(c.reasons.map(reasonSig));
       const sameReasons = JSON.stringify(c.reasons.map(reasonSig).sort()) === JSON.stringify(b.reasons.map(reasonSig).sort());
       const changed = numKeys.length > 0 || rawKeys.length > 0 || !sameReasons;
 
@@ -263,17 +264,15 @@
         return;
       }
 
-      if (wasPass) {
-        // 통과했던 열은 재판독이 확인되지 않으면 통과시키지 않는다.
-        const bad = b.reasons.filter(r => r.code !== 'norubric');
-        if (bad.length && bad.every(r => r.key !== null && r.key !== undefined)) {
-          bad.forEach(r => c.reasons.push({ code: 'reread-diff', key: r.key, msg: `재판독 2차: ${r.msg}` }));
-        } else if (bad.length) {
-          c.reasons.push({ code: 'reread-diff', key: null, msg: `재판독 2차: ${bad.map(r => r.msg).join(' / ')}` });
-        }
+      const addOnce = r => { if (!c.reasons.some(x => reasonSig(x) === reasonSig(r))) c.reasons.push(r); };
+      // 첫 판독에 없던 재판독 사유를 옮긴다. 키 없는 사유가 하나라도 있으면 열 전체 사유 하나로 옮긴다.
+      const extra = b.reasons.filter(r => r.code !== 'norubric' && !origSigs.has(reasonSig(r)));
+      if (extra.length) {
+        if (extra.every(r => r.key !== null && r.key !== undefined)) extra.forEach(r => addOnce({ code: 'reread-diff', key: r.key, msg: `재판독 2차: ${r.msg}` }));
+        else addOnce({ code: 'reread-diff', key: null, msg: `재판독 2차: ${extra.map(r => r.msg).join(' / ')}` });
       }
-      numKeys.forEach(k => c.reasons.push({ code: 'reread-diff', key: k, msg: `${name(k)}: 1차 ${showNum(c.diffs[k][0])} / 2차 ${showNum(c.diffs[k][1])}` }));
-      rawKeys.filter(k => !numKeys.includes(k)).forEach(k => c.reasons.push({ code: 'reread-diff', key: k, msg: `${name(k)}: 원문 1차 "${showRaw(rawOf(c, k))}" / 2차 "${showRaw(rawOf(b, k))}"` }));
+      numKeys.forEach(k => addOnce({ code: 'reread-diff', key: k, msg: `${name(k)}: 1차 ${showNum(c.diffs[k][0])} / 2차 ${showNum(c.diffs[k][1])}` }));
+      rawKeys.filter(k => !numKeys.includes(k)).forEach(k => addOnce({ code: 'reread-diff', key: k, msg: `${name(k)}: 원문 1차 "${showRaw(rawOf(c, k))}" / 2차 "${showRaw(rawOf(b, k))}"` }));
       c.pass = false;
 
       if (wasPass) c.note = numKeys.length ? '통과했던 열의 값이 재판독에서 달라졌습니다' : '재판독에서 이 열을 확인할 수 없습니다';

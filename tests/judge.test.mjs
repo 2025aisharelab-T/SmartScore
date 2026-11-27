@@ -311,3 +311,21 @@ test('B: 공백만 다른 원문은 같은 판독으로 본다', async () => {
   const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(spaced, goodCol('②'))), criteria, vendors);
   assert.equal(r.columns[0].note, '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인');
 });
+
+test('A: 첫 판독 실패 열에서 재판독에만 나타난 등급 충돌도 사유로 남긴다', async () => {
+  const first = goodCol('①'); first.cells[0] = cell('우 54', '수', 54);
+  const second = goodCol('①'); second.cells[0] = cell('우 54', '수', 54); second.cells[1] = cell('수 40', '우', 40);
+  const r = await J.runSheetReading(reader(sheet(first, goodCol('②')), sheet(second, goodCol('②'))), criteria, vendors);
+  assert.equal(r.columns[0].pass, false);
+  assert.ok(r.columns[0].reasons.some(x => x.code === 'reread-diff' && x.key === 'c2'));
+  assert.equal(r.columns[0].note, '재판독 결과가 첫 판독과 다릅니다');
+});
+
+test('A: 첫 판독 실패 열이 재판독에서 기호 중복으로 추정되면 열 전체 사유를 남긴다', async () => {
+  const first = goodCol('①'); first.cells[0] = cell('우 54', '수', 54);
+  const second = { name: '가나다', vendors: [goodCol('①'), goodCol('①'), goodCol('②')] };
+  const r = await J.runSheetReading(reader(sheet(first, goodCol('②')), second), criteria, vendors);
+  assert.equal(r.columns[0].pass, false);
+  assert.ok(r.columns[0].reasons.some(x => x.code === 'reread-diff' && x.key === null && x.msg.includes('두 개 이상')));
+  assert.ok(r.columns[0].reasons.some(x => x.code === 'grade' && x.key === 'c1'));
+});
