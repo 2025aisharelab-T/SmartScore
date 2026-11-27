@@ -1,6 +1,9 @@
 # Scratch / Temporary
 scratch/
 
+# Accuracy measurement results (contains evaluator names and scores)
+measure/
+
 logs
 *.log
 npm-debug.log*
