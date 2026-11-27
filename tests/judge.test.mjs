@@ -148,3 +148,57 @@ test('수/우 규칙이 없는 항목이 있으면 합계가 맞아도 norubric'
   const c = J.judgeReading(sheet(), free, vendors)[0];
   assert.deepEqual(codes(c), ['norubric']);
 });
+
+test('AI 등급·숫자가 없거나 올바르지 않으면 원문이 맞아도 통과 못 함', () => {
+  for (const bad of [
+    { raw: '우 54', grade: '우', number: null },
+    { raw: '우 54', grade: null, number: 54 },
+    { raw: '우 54', grade: null, number: null },
+    { raw: '우 54', grade: '미', number: 54 },
+    { raw: '우 54', grade: '우', number: '54?' }
+  ]) {
+    const col = goodCol('①'); col.cells[0] = { ...bad };
+    const c = judge1(col);
+    assert.equal(c.pass, false, JSON.stringify(bad));
+    assert.ok(codes(c).includes('grade'), JSON.stringify(bad));
+  }
+});
+
+test('총점 AI 숫자가 없거나 원문이 모호하면 통과 못 함', () => {
+  for (const total of [{ raw: '94', number: null }, { raw: '우 94', number: 94 }, { raw: '94 (100)', number: 94 }]) {
+    const col = goodCol('①'); col.total = total;
+    const c = judge1(col);
+    assert.equal(c.pass, false, JSON.stringify(total));
+    assert.ok(c.reasons.some(r => r.code === 'grade' && r.key === J.TOTAL), JSON.stringify(total));
+  }
+});
+
+test('parseRaw: 허용되지 않은 부가 내용이 있으면 ambiguous, 정상 형태는 아님', () => {
+  for (const t of ['우(54) 51', '우(54)(51)', '우 51(54)', '우 54?', '우 -54', '수 20, 18', '1,000', '100 (94)']) {
+    assert.equal(J.parseRaw(t).ambiguous, true, t);
+  }
+  for (const t of ['우 22. 5', '22,5', '수(20)', '우', '우 54점', '18 우', '94', '', '  ']) {
+    assert.equal(J.parseRaw(t).ambiguous, false, t);
+  }
+});
+
+test('기호가 빈 제안사는 기호 없는 행과 맞춰도 matched가 아니다', () => {
+  const m = J.matchColumns([{ id: 'v1', code: '' }, { id: 'v2', code: '②' }], [{ code: null, n: 1 }, { code: '②', n: 2 }]);
+  assert.equal(m[0].matched, false);
+  assert.equal(m[1].matched, true);
+});
+
+test('같은 기호의 제안사가 둘이면 열이 하나여도 통과 못 함', () => {
+  const dupVendors = [{ id: 'v1', code: '①' }, { id: 'v2', code: '①' }];
+  const m = J.matchColumns(dupVendors, [{ code: '①' }]);
+  assert.deepEqual(m.map(x => [x.matched, x.issue]), [[false, 'duplicate'], [false, 'duplicate']]);
+  const cols = J.judgeReading(sheet(goodCol('①')), criteria, dupVendors);
+  assert.deepEqual(cols.map(c => c.pass), [false, false]);
+});
+
+test('점수 칸 수가 평가 항목 수와 다르면 column', () => {
+  const col = goodCol('①'); col.cells.push(cell('우 1', '우', 1));
+  const c = judge1(col);
+  assert.equal(c.pass, false);
+  assert.ok(codes(c).includes('column'));
+});

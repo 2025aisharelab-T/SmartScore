@@ -95,24 +95,46 @@
     const rows = Array.isArray(list) ? list : [];
     const known = new Set(vendors.map(codeOf));
     return vendors.map((v, i) => {
-      const hits = rows.filter(r => r && codeOf(r) === codeOf(v));
-      if (hits.length === 1) return { data: hits[0], matched: true, issue: '' };
+      const code = codeOf(v);
+      const sameVendor = code ? vendors.filter(x => codeOf(x) === code).length : 0;
+      const hits = code ? rows.filter(r => r && codeOf(r) === code) : [];
+      if (sameVendor === 1 && hits.length === 1) return { data: hits[0], matched: true, issue: '' };
       // 순서로 추정한 값은 보여주기만 한다. 다른 제안사 기호가 붙은 열은 가져오지 않는다.
-      const byOrder = rows[i] && (!known.has(codeOf(rows[i])) || codeOf(rows[i]) === codeOf(v)) ? rows[i] : null;
-      return { data: byOrder, matched: false, issue: hits.length > 1 ? 'duplicate' : 'missing' };
+      const byOrder = rows[i] && (!known.has(codeOf(rows[i])) || codeOf(rows[i]) === code) ? rows[i] : null;
+      const dup = code !== '' && (sameVendor > 1 || hits.length > 1);
+      return { data: byOrder, matched: false, issue: dup ? 'duplicate' : 'missing' };
     });
   }
 
+  // 원문이 허용된 형태 하나에 정확히 맞을 때만 모호하지 않다고 본다.
+  // 허용: 등급 하나 + 숫자 하나(괄호 가능, 뒤에 '점' 가능), 등급은 숫자 앞이나 뒤 어디든.
+  const NUM_RE = '\\d+(?:\\.\\d+)?';
+  const WRAP_RE = `(?:[(（]\\s*${NUM_RE}\\s*[)）]|${NUM_RE})`;
+  const SHAPE_RES = [
+    new RegExp(`^\\s*[수우]?\\s*$`),
+    new RegExp(`^\\s*[수우]?\\s*${WRAP_RE}\\s*점?\\s*$`),
+    new RegExp(`^\\s*${WRAP_RE}\\s*점?\\s*[수우]\\s*$`)
+  ];
+
   function parseRaw(raw) {
-    const text = String(raw ?? '').trim().replace(/(\d)\s*[.,]\s*(\d)/g, '$1.$2');
+    const text = String(raw ?? '').trim()
+      .replace(/(\d)\s*\.\s*(\d)/g, '$1.$2')          // '22. 5' -> '22.5'
+      .replace(/(\d),(\d)(?!\d)/g, '$1.$2');          // '22,5' -> '22.5' (단, '1,000'은 그대로)
     const su = /수/.test(text), woo = /우/.test(text);
     const grade = su && !woo ? 'su' : woo && !su ? 'woo' : null;
     const nums = (text.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat);
     const paren = text.match(/[(（]\s*(\d+(?:\.\d+)?)/);
     const number = paren ? parseFloat(paren[1]) : nums.length === 1 ? nums[0] : null;
-    return { grade, number, ambiguous: (su && woo) || (!paren && nums.length > 1) };
+    const shaped = SHAPE_RES.some(re => re.test(text));
+    return { grade, number, ambiguous: !shaped };
   }
   const gradeOf = g => (g === '수' || g === 'su') ? 'su' : (g === '우' || g === 'woo') ? 'woo' : null;
+  // AI가 준 숫자는 온전한 숫자만 인정한다. '54?', '54 또는 51', '판독불가'는 null.
+  const strictNum = v => {
+    if (typeof v === 'number') return isFinite(v) ? r4(v) : null;
+    if (typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v)) return r4(parseFloat(v));
+    return null;
+  };
 
   function judgeColumn(match, criteria, vendor) {
     const data = match.data || {};
@@ -120,11 +142,13 @@
     const add = (code, key, msg) => col.reasons.push({ code, key, msg });
     if (!match.matched) add('column', null, match.issue === 'duplicate'
       ? `기호 ${vendor.code} 열이 두 개 이상입니다` : `기호 ${vendor.code} 열을 찾지 못해 순서로 추정했습니다`);
+    const cellCount = Array.isArray(data.cells) ? data.cells.length : 0;
+    if (match.data && cellCount !== criteria.length) add('column', null, `점수 칸 수(${cellCount})가 평가 항목 수(${criteria.length})와 다릅니다`);
 
     criteria.forEach((c, k) => {
       const cell = (Array.isArray(data.cells) && data.cells[k]) || {};
       const raw = parseRaw(cell.raw);
-      const aiNum = num(cell.number), aiGrade = gradeOf(cell.grade);
+      const aiNum = strictNum(cell.number), aiGrade = gradeOf(cell.grade);
       const grade = raw.grade || aiGrade;
       const written = raw.number;                               // 원문에 실제로 적힌 숫자
       let value = aiNum !== null ? aiNum : written;
@@ -137,6 +161,8 @@
       if (!grade) problems.push('등급 없음');
       if (written === null) problems.push('원문에 숫자 없음');
       if (raw.ambiguous) problems.push('원문 해석이 여러 가지');
+      if (rubricSet(c).length && aiGrade === null) problems.push('AI 등급 없음');
+      if (rubricSet(c).length && aiNum === null) problems.push('AI 숫자 없음');
       if (raw.grade && aiGrade && raw.grade !== aiGrade) problems.push('원문 등급과 AI 등급이 다름');
       if (written !== null && aiNum !== null && written !== aiNum) problems.push(`원문 숫자(${written})와 AI 숫자(${aiNum})가 다름`);
       const set = rubricSet(c);
@@ -155,7 +181,7 @@
 
     const total = data.total || {};
     const rawT = parseRaw(total.raw);
-    const aiT = num(total.number);
+    const aiT = strictNum(total.number);
     const tv = aiT !== null ? aiT : rawT.number;
     col.rawTotal = total.raw === null || total.raw === undefined ? '' : String(total.raw);
     if (tv === null) {
@@ -163,7 +189,9 @@
       add('incomplete', TOTAL, '총점을 읽지 못했습니다');
     } else {
       col.writtenTotal = tv;
-      if (rawT.number === null || (aiT !== null && rawT.number !== aiT)) add('grade', TOTAL, '총점의 원문과 숫자가 다릅니다');
+      const totalHasGrade = /[수우]/.test(col.rawTotal);
+      if (aiT === null || rawT.number === null || rawT.number !== aiT || rawT.ambiguous || totalHasGrade)
+        add('grade', TOTAL, '총점의 원문과 AI 숫자를 확인해야 합니다');
       const vals = criteria.map(c => col.items[c.id]);
       if (vals.every(v => v !== '')) {
         const sum = r4(vals.reduce((a, v) => a + v, 0));
