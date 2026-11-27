@@ -253,3 +253,61 @@ test('norubric 만으로는 재판독하지 않는다', async () => {
 test('제안사 열이 없으면 format 오류', async () => {
   await assert.rejects(J.runSheetReading(reader({ vendors: [] }), criteria, vendors), e => e.kind === 'format');
 });
+
+const criteriaFree = [criteria[0], { id: 'c2', name: '항목2', maxScore: 40 }];
+
+test('A: 통과했던 열도 재판독에서 ② 기호가 중복이면 통과시키지 않는다', async () => {
+  const second = { name: '가나다', vendors: [goodCol('①'), goodCol('②'), goodCol('②')] };
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), second), criteria, vendors);
+  assert.equal(r.columns[1].pass, false);
+  assert.ok(r.columns[1].reasons.some(x => x.code === 'reread-diff' && x.key === null));
+  assert.equal(r.columns[1].note, '재판독에서 이 열을 확인할 수 없습니다');
+  assert.equal(r.columns[1].items.c1, 54);
+});
+
+test('A: 재판독에서 ② 열을 찾지 못하면 통과했던 열도 통과시키지 않는다', async () => {
+  const second = { name: '가나다', vendors: [goodCol('①'), goodCol('③')] };
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), second), criteria, vendors);
+  assert.equal(r.columns[1].pass, false);
+  assert.ok(r.columns[1].reasons.some(x => x.code === 'reread-diff'));
+  assert.equal(r.columns[1].note, '재판독에서 이 열을 확인할 수 없습니다');
+});
+
+test('A: 같은 숫자라도 재판독 등급이 다르면 통과 취소하고 두 원문을 보인다', async () => {
+  const changed = goodCol('②'); changed.cells[0] = cell('수 54', '수', 54);
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), changed)), criteria, vendors);
+  assert.equal(r.columns[1].pass, false);
+  assert.ok(r.columns[1].reasons.some(x => x.code === 'reread-diff' && x.key === 'c1' && x.msg.includes('우 54') && x.msg.includes('수 54')));
+  assert.deepEqual(r.columns[1].diffs, {});
+  assert.equal(r.columns[1].note, '재판독에서 이 열을 확인할 수 없습니다');
+});
+
+test('B: 실패 열이 등급만 달라도 두 번 동일하다고 하지 않는다', async () => {
+  const changed = badSum(); changed.cells[0] = cell('수 54', '수', 54);
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(changed, goodCol('②'))), criteria, vendors);
+  assert.equal(r.columns[0].pass, false);
+  assert.equal(r.columns[0].note, '재판독 결과가 첫 판독과 다릅니다');
+});
+
+test('C: 재판독 응답이 비었거나 형식이 틀리면 재판독 실패로 처리하고 통과 열은 유지', async () => {
+  for (const bad of [null, {}, { vendors: [] }, { vendors: 'x' }]) {
+    const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), bad), criteria, vendors);
+    assert.ok(r.rereadError.length > 0, JSON.stringify(bad));
+    assert.equal(r.columns[0].pass, false);
+    assert.match(r.columns[0].note, /재판독 실패/);
+    assert.equal(r.columns[1].pass, true);
+    assert.equal(r.columns[1].note, '', JSON.stringify(bad));
+  }
+});
+
+test('B: 재판독에서 변하지 않은 norubric 열에는 안내문을 붙이지 않는다', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), goodCol('②'))), criteriaFree, vendors);
+  assert.deepEqual(r.columns[1].reasons.map(x => x.code), ['norubric']);
+  assert.equal(r.columns[1].note, '');
+});
+
+test('B: 공백만 다른 원문은 같은 판독으로 본다', async () => {
+  const spaced = badSum(); spaced.cells[0] = cell('우  54', '우', 54); spaced.cells[1] = cell('수  40', '수', 40); spaced.total = { raw: ' 100 ', number: 100 };
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(spaced, goodCol('②'))), criteria, vendors);
+  assert.equal(r.columns[0].note, '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인');
+});

@@ -209,44 +209,75 @@
   }
 
   const REREAD_CODES = new Set(['column', 'incomplete', 'grade', 'range', 'sum']);
+  const hasReread = c => c.reasons.some(r => REREAD_CODES.has(r.code));
 
-  async function runSheetReading(read, criteria, vendors) {
-    const parsed = await read();
+  // 재판독 응답 형식이 틀리면 첫 판독과 같은 기준으로 실패 처리한다.
+  function checkFormat(parsed) {
     if (!parsed || !Array.isArray(parsed.vendors) || !parsed.vendors.length) {
       const e = new Error('AI 응답에서 제안사 점수를 찾지 못했습니다.'); e.kind = 'format'; throw e;
     }
+  }
+  // 원문을 해석한 값. 공백만 다른 원문은 같다.
+  const rawSig = raw => { const p = parseRaw(raw); return [p.grade, p.number, p.ambiguous].join('|'); };
+  const showRaw = v => (v === undefined || v === null || String(v).trim() === '') ? '(빈값)' : String(v);
+  const showNum = v => v === '' ? '(빈값)' : v;
+  const reasonSig = r => JSON.stringify([r.code, r.key, r.msg]);
+
+  async function runSheetReading(read, criteria, vendors) {
+    const parsed = await read();
+    checkFormat(parsed);
     const columns = judgeReading(parsed, criteria, vendors).map(c => ({ ...c, diffs: {}, note: '' }));
-    const failed = c => c.reasons.some(r => REREAD_CODES.has(r.code));
+    const failedFirst = columns.map(hasReread);
     const out = { parsed, columns, rereadRan: false, rereadError: '' };
-    if (!columns.some(failed)) return out;
+    if (!failedFirst.some(Boolean)) return out;
 
     out.rereadRan = true;
     let second;
     try {
-      second = judgeReading(await read(), criteria, vendors);
+      const p = await read();
+      checkFormat(p);
+      second = judgeReading(p, criteria, vendors);
     } catch (e) {
-      out.rereadError = String((e && e.message) || e);
-      columns.forEach(c => { if (!c.pass) c.note = `재판독 실패: ${out.rereadError}`; });
+      out.rereadError = String((e && e.message) || e) || '알 수 없는 오류';
+      columns.forEach((c, i) => { if (failedFirst[i]) c.note = `재판독 실패: ${out.rereadError}`; });
       return out;
     }
 
     columns.forEach((c, i) => {
       const b = second[i];
+      const wasPass = c.pass;
       const keys = [...criteria.map(x => x.id), TOTAL];
       const at = (col, k) => k === TOTAL ? col.writtenTotal : col.items[k];
+      const rawOf = (col, k) => k === TOTAL ? col.rawTotal : (col.rawItems[k] ?? '');
+      const name = k => k === TOTAL ? '총점' : criteria.find(x => x.id === k).name;
+
       keys.forEach(k => { if (at(c, k) !== at(b, k)) c.diffs[k] = [at(c, k), at(b, k)]; });
-      const changed = Object.keys(c.diffs);
-      if (changed.length) {
-        const wasPass = c.pass;
-        changed.forEach(k => {
-          const name = k === TOTAL ? '총점' : criteria.find(x => x.id === k).name;
-          c.reasons.push({ code: 'reread-diff', key: k, msg: `${name}: 1차 ${c.diffs[k][0] === '' ? '(빈값)' : c.diffs[k][0]} / 2차 ${c.diffs[k][1] === '' ? '(빈값)' : c.diffs[k][1]}` });
-        });
-        c.pass = false;
-        c.note = wasPass ? '통과했던 열의 값이 재판독에서 달라졌습니다' : '재판독 결과가 첫 판독과 다릅니다';
-      } else if (!c.pass) {
-        c.note = '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인';
+      const numKeys = Object.keys(c.diffs);
+      const rawKeys = keys.filter(k => rawSig(rawOf(c, k)) !== rawSig(rawOf(b, k)));
+      // 사유 비교는 추가하기 전의 첫 판독 사유와 한다.
+      const sameReasons = JSON.stringify(c.reasons.map(reasonSig).sort()) === JSON.stringify(b.reasons.map(reasonSig).sort());
+      const changed = numKeys.length > 0 || rawKeys.length > 0 || !sameReasons;
+
+      if (!changed) {
+        if (failedFirst[i]) c.note = '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인';
+        return;
       }
+
+      if (wasPass) {
+        // 통과했던 열은 재판독이 확인되지 않으면 통과시키지 않는다.
+        const bad = b.reasons.filter(r => r.code !== 'norubric');
+        if (bad.length && bad.every(r => r.key !== null && r.key !== undefined)) {
+          bad.forEach(r => c.reasons.push({ code: 'reread-diff', key: r.key, msg: `재판독 2차: ${r.msg}` }));
+        } else if (bad.length) {
+          c.reasons.push({ code: 'reread-diff', key: null, msg: `재판독 2차: ${bad.map(r => r.msg).join(' / ')}` });
+        }
+      }
+      numKeys.forEach(k => c.reasons.push({ code: 'reread-diff', key: k, msg: `${name(k)}: 1차 ${showNum(c.diffs[k][0])} / 2차 ${showNum(c.diffs[k][1])}` }));
+      rawKeys.filter(k => !numKeys.includes(k)).forEach(k => c.reasons.push({ code: 'reread-diff', key: k, msg: `${name(k)}: 원문 1차 "${showRaw(rawOf(c, k))}" / 2차 "${showRaw(rawOf(b, k))}"` }));
+      c.pass = false;
+
+      if (wasPass) c.note = numKeys.length ? '통과했던 열의 값이 재판독에서 달라졌습니다' : '재판독에서 이 열을 확인할 수 없습니다';
+      else if (failedFirst[i]) c.note = '재판독 결과가 첫 판독과 다릅니다';
     });
     return out;
   }
