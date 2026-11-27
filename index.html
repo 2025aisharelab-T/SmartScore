@@ -90,6 +90,7 @@
     @media print {
       body { background: white !important; color: black !important; }
       .no-print { display: none !important; }
+      body.provisional::before { content: '잠정 — 검수 미완료'; position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 48px; font-weight: 900; color: rgba(220, 38, 38, 0.45); transform: rotate(-20deg); z-index: 9999; pointer-events: none; }
     }
   </style>
 </head>
@@ -497,7 +498,7 @@
               <canvas id="sheetCanvas" class="max-w-full max-h-full object-contain"></canvas>
               <div id="sheetEmptyPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-600 p-4 text-center">
                 <svg class="w-12 h-12 mb-2 text-rose-500/50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                <p class="text-xs font-bold text-rose-300">이 슬롯은 현재 미등록 상태입니다.</p>
+                <p id="sheetEmptyTitle" class="text-xs font-bold text-rose-300">이 슬롯은 현재 미등록 상태입니다.</p>
                 <p class="text-[11px] text-slate-400 mt-0.5">카메라로 촬영하거나 샘플 평가표를 생성해 주세요.</p>
               </div>
 
@@ -681,6 +682,7 @@
       </div>
 
       <!-- Red Alert Banner in Step 4 if errors or unregistered slots exist -->
+      <div id="step4BlockerPanel" class="hidden"></div>
       <div id="step4AiStatusBanner" class="p-3.5 bg-slate-900 border border-slate-700 rounded-2xl text-slate-200 shadow-md"></div>
 
       <div id="step4ErrorWarningBanner" class="hidden p-3 sm:p-4 rounded-2xl bg-rose-950/60 border-2 border-rose-500 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
@@ -1148,6 +1150,8 @@
           <!-- Dynamically populated in JS -->
         </table>
       </div>
+
+      <div id="pdfExceptionNotes" style="font-size: 9.5px; color: #92400e; margin-bottom: 8px; line-height: 1.5; overflow-wrap: anywhere;"></div>
 
       <!-- Notes -->
       <div class="pdf-avoid-break" style="font-size: 9.5px; color: #4b5563; line-height: 1.5; margin-bottom: 24px; padding: 8px 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 4px;">
@@ -1762,6 +1766,8 @@
     // 7.5 SCORE STATUS (single source of truth for every screen / export)
     // =======================================================================
     function evaluateScoreStatus(scoreObj, criteria) { return SSJudge.evaluateScoreStatus(scoreObj, criteria); }
+    // 합계란이 공란인 열은 상태가 valid 여도 사람이 원본을 확인하기 전에는 끝난 것으로 보여주지 않는다.
+    function blankTotalUnchecked(s, st) { return st.isValid && st.totalBlank && !(s && s.confirmed); }
 
     function areAllItemsWithinMax(items, criteria) {
       return criteria.every(c => (parseFloat(items[c.id]) || 0) <= c.maxScore);
@@ -1800,7 +1806,7 @@
         });
       }
       s.stages = [
-        { n: 1, state: st.hasEmpty || st.sumDiffers ? 'fail' : 'pass', note: st.hasEmpty ? '빈 항목 있음' : st.sumDiffers ? `항목 합계 ${st.calculatedSum} ≠ 표기 총점 ${st.writtenTotal}` : '합계 대조 통과' },
+        { n: 1, state: st.hasEmpty || st.sumDiffers ? 'fail' : st.totalBlank ? 'info' : 'pass', note: st.hasEmpty ? '빈 항목 있음' : st.sumDiffers ? `항목 합계 ${st.calculatedSum} ≠ 표기 총점 ${st.writtenTotal}` : st.totalBlank ? '합계란 공란 — 합계 대조 불가' : '합계 대조 통과' },
         { n: 2, state: 'skip', note: 'AI 판독 — 재판독 비교는 판독 시 수행' },
         { n: 3, state: 'skip', note: 'AI 판독값은 자동 보정하지 않음' }
       ];
@@ -1957,10 +1963,15 @@
         logs.push(`⚠️ [최종 검수 실패 - 확인 필요]: ${allFilled ? `항목 합계 ${sumOf(items)} ≠ 표기 총점 ${written === null ? '(없음)' : written}` : '비어 있는 항목이 있음'}`);
       }
 
+      const valuesBefore = SSJudge.snapshot(s, criteria);
       s.items = items;
       s.flags = flags;
       s.unreviewed = unreviewed;
       if (written !== null) s.writtenTotal = written;
+      if (SSJudge.snapshot(s, criteria) !== valuesBefore) {
+        s.confirmed = false;                          // 앱이 바꾼 값은 사람이 확인한 값이 아니다. 예외 승인도 해제한다.
+        s.exception = null;
+      }
       s.stages = stages;
       s.logs = logs;
       s.suspectEvaluatorError = suspect;
@@ -3716,6 +3727,8 @@ rubric이 없으면 null로 두세요.`;
         let colorClasses = '';
         if (isSelected) {
           colorClasses = 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/40 ring-2 ring-blue-300';
+        } else if (ev.excluded) {
+          colorClasses = 'bg-slate-900 text-slate-500 border-slate-700';
         } else if (isUnregistered) {
           // RED for Unregistered
           colorClasses = 'bg-rose-950/40 text-rose-200 border-2 border-rose-600 hover:bg-rose-900/50 shadow-sm shadow-rose-950';
@@ -3729,9 +3742,9 @@ rubric이 없으면 null로 두세요.`;
         btn.innerHTML = `
           <div class="flex items-center gap-1">
             <span class="whitespace-nowrap">평가위원 ${esc(ev.code)}</span>
-            ${isUnregistered ? '<span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>' : '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>'}
+            ${ev.excluded ? '<span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>' : isUnregistered ? '<span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>' : '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>'}
           </div>
-          <span class="text-[10px] font-bold truncate max-w-full ${isUnregistered ? 'text-rose-300 font-extrabold' : 'text-slate-300'}">
+          <span class="text-[10px] font-bold truncate max-w-full ${ev.excluded ? 'text-slate-400' : isUnregistered ? 'text-rose-300 font-extrabold' : 'text-slate-300'}">
             ${ev.excluded ? '제외' : [batchSlotLabel(ev), ev.realName ? esc(ev.realName) : ''].filter(Boolean).join(' · ') || (isUnregistered ? '미등록' : '스캔완료')}
           </span>
         `;
@@ -3758,11 +3771,16 @@ rubric이 없으면 null로 두세요.`;
       if (activeEv.hasImage) {
         statusBadge.textContent = '스캔 완료';
         statusBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
+      } else if (activeEv.excluded) {
+        statusBadge.textContent = '집계 제외';
+        statusBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-slate-700 text-slate-200 border border-slate-600';
       } else {
         // Red badge for unregistered
         statusBadge.textContent = '미등록';
         statusBadge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-rose-600/30 text-rose-300 border border-rose-500 animate-pulse';
       }
+
+      document.getElementById('sheetEmptyTitle').textContent = activeEv.excluded ? '집계에서 제외한 위원입니다. 평가표를 등록하면 제외가 해제됩니다.' : '이 슬롯은 현재 미등록 상태입니다.';
 
       const record = await getImageFromDB(activeEv.id);
       const sheetCanvas = document.getElementById('sheetCanvas');
@@ -4308,6 +4326,7 @@ rubric이 없으면 null로 두세요.`;
             saveAppState();
             renderEvaluatorSlotGrid();
             if (AppState.currentStep === 3) renderStep3();
+            else if (AppState.currentStep === 4) renderStep4();
           }
         });
       } finally {
@@ -4319,6 +4338,7 @@ rubric이 없으면 null로 두세요.`;
       }
       if (AppState.currentStep === 2) await renderStep2();
       else if (AppState.currentStep === 3) renderStep3();
+      else if (AppState.currentStep === 4) renderStep4();
       renderBatchStatus(result.stopped ? `판독을 멈췄습니다: ${result.stopped.message}` : '');
       const repeated = repeatedSheetNames();
       const counts = `완료 ${result.done.length}장 · 실패 ${result.failed.length}장 · 남음 ${result.remaining.length}장`;
@@ -4361,7 +4381,10 @@ rubric이 없으면 null로 두세요.`;
       if (ev.batch.state === 'queued') return '대기';
       if (ev.batch.state === 'reading') return '판독 중';
       if (batchNeedsRetry(ev)) return '실패';
-      return AppState.settings.vendors.every(v => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], AppState.settings.criteria).isValid) ? '통과' : '확인 필요';
+      return AppState.settings.vendors.every(v => {
+        const s = AppState.scores[ev.id]?.[v.id], st = evaluateScoreStatus(s, AppState.settings.criteria);
+        return st.isValid && !blankTotalUnchecked(s, st);
+      }) ? '통과' : '확인 필요';
     }
 
     // =======================================================================
@@ -4957,9 +4980,11 @@ rubric이 없으면 null로 두세요.`;
       const vendors = AppState.settings.vendors;
       const criteria = AppState.settings.criteria;
 
-      let evHasEmpty = false, evHasZero = false, evHasMismatch = false, evHasUnconfirmed = false;
+      let evHasEmpty = false, evHasZero = false, evHasMismatch = false, evHasUnconfirmed = false, evHasBlankUnchecked = false, evHasException = false;
       vendors.forEach(v => {
         const st = evaluateScoreStatus(AppState.scores[activeEv.id]?.[v.id], criteria);
+        if (blankTotalUnchecked(AppState.scores[activeEv.id]?.[v.id], st)) evHasBlankUnchecked = true;
+        if (st.exceptionApplied) evHasException = true;
         if (st.hasEmpty) evHasEmpty = true;
         if (st.hasZero) evHasZero = true;
         if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) evHasMismatch = true;
@@ -4967,7 +4992,9 @@ rubric이 없으면 null로 두세요.`;
       });
 
       if (overallBadge) {
-        if (!activeEv.hasImage) {
+        if (activeEv.excluded) {
+          overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-slate-700 text-slate-200 font-bold">집계 제외</span>';
+        } else if (!activeEv.hasImage) {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 shadow animate-pulse">평가표 미등록 (점검필요)</span>';
         } else if (evHasEmpty) {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 shadow animate-pulse">⚠️ 빈값 오류 (입력 필요)</span>';
@@ -4977,6 +5004,10 @@ rubric이 없으면 null로 두세요.`;
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 shadow animate-pulse">⚠️ 점검필요 (불일치)</span>';
         } else if (evHasUnconfirmed) {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">⚠️ 원본 대조 필요 (OCR 추정)</span>';
+        } else if (evHasBlankUnchecked) {
+          overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">⚠️ 원본 확인 필요 (합계란 공란)</span>';
+        } else if (evHasException) {
+          overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/40 font-bold">전 제안사 검수완료 (예외 승인 포함)</span>';
         } else {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">✅ 전 제안사 검수완료</span>';
         }
@@ -5037,7 +5068,6 @@ rubric이 없으면 null로 두세요.`;
         const isEmpty = isBlank(rawTotal) || isNaN(parseFloat(rawTotal));
         const numTotal = isEmpty ? '' : parseFloat(rawTotal);
         const isZero = (!isEmpty && numTotal === 0);
-        const isMismatch = (!isEmpty && !isZero && !st.hasEmpty && st.isMismatch);
 
         let inputClass = `${inputW} text-center py-1.5 px-2 rounded-xl text-sm sm:text-xs font-mono font-black outline-none transition`;
         let badge = '';
@@ -5050,12 +5080,18 @@ rubric이 없으면 null로 두세요.`;
         } else if (isZero) {
           inputClass += ' bg-amber-950/60 border-2 border-amber-500 text-amber-300 shadow';
           badge = '<span class="text-[9px] text-amber-400 font-black mt-1 whitespace-nowrap">⚠️ 0점 점검</span>';
-        } else if (isMismatch) {
+        } else if (st.sumDiffers && st.exceptionApplied) {
+          inputClass += ' bg-slate-950 border-2 border-amber-500/70 text-amber-200';
+          badge = '<span class="text-[9px] text-amber-300 font-black mt-1 text-center">불일치<br/>예외 승인</span>';
+        } else if (st.sumDiffers) {
           inputClass += ' bg-rose-950/60 border-2 border-rose-500 text-rose-300 shadow';
           badge = '<span class="text-[9px] text-rose-400 font-black mt-1 whitespace-nowrap">⚠️ 합계 불일치</span>';
-        } else {
+        } else if (st.crossChecked) {
           inputClass += ' bg-slate-950 border border-emerald-500 text-emerald-300';
           badge = '<span class="text-[9px] text-emerald-400 font-bold mt-1 whitespace-nowrap">합계 일치</span>';
+        } else {
+          inputClass += ' bg-slate-950 border border-slate-600 text-slate-300';
+          badge = '<span class="text-[9px] text-slate-400 font-bold mt-1 whitespace-nowrap">합계 대조 불가</span>';
         }
         return `
           <td class="${phone ? 'py-1.5 px-1' : 'py-2.5 px-3'} text-center">
@@ -5074,12 +5110,15 @@ rubric이 없으면 null로 두세요.`;
         const st = evaluateScoreStatus(AppState.scores[activeEv.id]?.[v.id], criteria);
         const pad = phone ? 'py-2 px-1' : 'py-2.5 px-3';
         const pill = (cls, t) => `<td class="${pad} text-center"><span class="px-2 py-0.5 rounded text-[10px] font-black whitespace-nowrap ${cls}">${t}</span></td>`;
+        if (activeEv.excluded) return pill('bg-slate-700 text-slate-200', '집계 제외');
         if (!activeEv.hasImage) return pill('bg-rose-600 text-white', '미등록');
         if (st.hasEmpty) return pill('bg-rose-600 text-white', '오류 (빈값)');
         if (st.hasZero) return pill('bg-amber-500 text-slate-950', '점검 (0점)');
         if (st.hasGradeConflict) return pill('bg-rose-600 text-white', '점검 (등급 불일치)');
         if (st.isMismatch || st.hasOverMax) return pill('bg-rose-600 text-white', '점검 (불일치)');
         if (st.statusType === 'unconfirmed') return pill('bg-amber-500 text-slate-950', '확인필요');
+        if (blankTotalUnchecked(AppState.scores[activeEv.id]?.[v.id], st)) return pill('bg-amber-500 text-slate-950', '원본 확인필요');
+        if (st.exceptionApplied) return pill('bg-amber-500/20 text-amber-300 border border-amber-500/40', '예외 승인');
         return pill('bg-emerald-500/20 text-emerald-400 border border-emerald-500/30', '✅ 검수완료');
       };
 
@@ -5164,6 +5203,7 @@ rubric이 없으면 null로 두세요.`;
 
     function evaluatorBadgeInfo(ev) {
       const criteria = AppState.settings.criteria;
+      if (ev.excluded) return { kind: 'excluded', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-slate-700 text-slate-200 font-black">제외</span>' };
       if (!ev.hasImage) return { kind: 'unreg', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-rose-600 text-white font-black">미등록</span>' };
       let hasEmpty = false, hasZero = false, hasMismatch = false, hasUnconf = false;
       AppState.settings.vendors.forEach(v => {
@@ -5171,7 +5211,7 @@ rubric이 없으면 null로 두세요.`;
         if (st.hasEmpty) hasEmpty = true;
         if (st.hasZero) hasZero = true;
         if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) hasMismatch = true;
-        if (st.statusType === 'unconfirmed') hasUnconf = true;
+        if (st.statusType === 'unconfirmed' || blankTotalUnchecked(AppState.scores[ev.id]?.[v.id], st)) hasUnconf = true;
       });
       if (hasEmpty) return { kind: 'bad', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-rose-600 text-white font-black">빈값오류</span>' };
       if (hasZero) return { kind: 'warn', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-amber-500 text-slate-950 font-black">점검필요</span>' };
@@ -5191,6 +5231,7 @@ rubric이 없으면 null로 두세요.`;
 
         let styleClasses;
         if (isSelected) styleClasses = 'bg-blue-600 text-white border-blue-400 shadow-md ring-2 ring-blue-300';
+        else if (info.kind === 'excluded') styleClasses = 'bg-slate-900 text-slate-500 border-slate-700';
         else if (info.kind === 'unreg' || info.kind === 'bad') styleClasses = 'bg-rose-950/60 text-rose-200 border-2 border-rose-500 shadow';
         else if (info.kind === 'warn') styleClasses = 'bg-amber-950/40 text-amber-200 border-2 border-amber-500/70 shadow';
         else styleClasses = 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white';
@@ -5201,7 +5242,7 @@ rubric이 없으면 null로 두세요.`;
           <span class="flex items-center justify-between gap-1.5 w-full min-w-0">
             <span class="whitespace-nowrap">평가위원 ${esc(ev.code)}</span>${info.html.replace('<span class="', '<span class="flex-shrink-0 whitespace-nowrap ')}
           </span>
-          <span class="text-[11px] font-semibold opacity-80 truncate max-w-full">${ev.realName ? esc(ev.realName) : (ev.hasImage ? '성명 미입력' : '평가표 미등록')}</span>`;
+          <span class="text-[11px] font-semibold opacity-80 truncate max-w-full">${ev.excluded ? '집계 제외' : ev.realName ? esc(ev.realName) : (ev.hasImage ? '성명 미입력' : '평가표 미등록')}</span>`;
         container.appendChild(btn);
       });
     }
@@ -5215,24 +5256,29 @@ rubric이 없으면 null로 두세요.`;
         const isSelected = v.id === AppState.activeVendorId;
         const st = evaluateScoreStatus(AppState.scores[AppState.activeEvaluatorId]?.[v.id], AppState.settings.criteria);
         const isUnregistered = activeEv ? !activeEv.hasImage : false;
+        const isExcluded = !!(activeEv && activeEv.excluded);
+        const blankCheck = blankTotalUnchecked(AppState.scores[AppState.activeEvaluatorId]?.[v.id], st);
 
         const btn = document.createElement('button');
         btn.onclick = () => { AppState.activeVendorId = v.id; saveAppState(); renderStep3(); };
 
         let style;
         if (isSelected) style = 'bg-indigo-600 text-white border-indigo-400 shadow-md ring-2 ring-indigo-300';
+        else if (isExcluded) style = 'bg-slate-900 text-slate-500 border-slate-800';
         else if (isUnregistered || (!st.isValid && st.statusType !== 'unconfirmed')) style = 'bg-rose-950/60 text-rose-200 border-2 border-rose-500 font-bold';
-        else if (st.statusType === 'unconfirmed') style = 'bg-amber-950/40 text-amber-200 border-2 border-amber-500/70 font-bold';
+        else if (st.statusType === 'unconfirmed' || blankCheck) style = 'bg-amber-950/40 text-amber-200 border-2 border-amber-500/70 font-bold';
         else style = 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200';
         btn.className = `min-w-0 flex flex-col items-center justify-center gap-0.5 px-3 py-2 rounded-xl text-xs font-bold transition border ${style}`;
 
         let statusText;
         const pill = (cls, t) => `<span class="text-[10px] font-black whitespace-nowrap ${cls}">${t}</span>`;
-        if (isUnregistered) statusText = pill('text-rose-300', '⚠️ 미등록');
+        if (isExcluded) statusText = pill('text-slate-400', '집계 제외');
+        else if (isUnregistered) statusText = pill('text-rose-300', '⚠️ 미등록');
         else if (st.hasEmpty) statusText = pill('text-rose-300', '⚠️ 빈값오류');
         else if (st.hasZero) statusText = pill('text-amber-300', '⚠️ 0점 점검');
-        else if (st.statusType === 'unconfirmed') statusText = pill('text-amber-200', '⚠️ 확인필요');
+        else if (st.statusType === 'unconfirmed' || blankCheck) statusText = pill('text-amber-200', '⚠️ 확인필요');
         else if (!st.isValid) statusText = pill('text-rose-300', '❌ 검수실패');
+        else if (st.exceptionApplied) statusText = pill('text-amber-300', '예외 승인');
         else statusText = pill('text-emerald-300', '✅ 성공');
 
         btn.innerHTML = `<span class="truncate max-w-full whitespace-nowrap">${esc(vendorDisplayName(v))}</span>${statusText}`;
@@ -5261,12 +5307,15 @@ rubric이 없으면 null로 두세요.`;
       const activeStageEl = document.getElementById('activePipelineStage');
       const isUnregistered = !activeEv.hasImage;
       const st = evaluateScoreStatus(vendorScore, AppState.settings.criteria);
+      const isExcluded = !!activeEv.excluded;
+      const blankCheck = blankTotalUnchecked(vendorScore, st);
 
       // --- three pass cards
       let stages = (vendorScore.stages && vendorScore.stages.length === 3) ? vendorScore.stages : null;
       if (!stages) {
         stages = [
-          { n: 1, state: isUnregistered ? 'wait' : (st.isValid || st.statusType === 'unconfirmed' ? 'pass' : 'fail'), note: isUnregistered ? '미등록' : (st.isValid ? '사람이 입력한 값 — 합계 대조 통과' : st.statusLabel) },
+          { n: 1, state: isUnregistered ? 'wait' : !(st.isValid || st.statusType === 'unconfirmed') ? 'fail' : st.crossChecked ? 'pass' : 'info',
+            note: isUnregistered ? '미등록' : !st.isValid ? st.statusLabel : st.crossChecked ? '사람이 입력한 값 — 합계 대조 통과' : st.totalBlank ? '합계란 공란 — 합계 대조 불가' : '합계 불일치 — 사유를 기록한 예외 승인' },
           { n: 2, state: 'skip', note: isUnregistered ? '미등록' : '수동 입력이라 재판독 없음' },
           { n: 3, state: 'skip', note: isUnregistered ? '미등록' : '수동 입력이라 오차 역산 없음' }
         ];
@@ -5297,7 +5346,16 @@ rubric이 없으면 null로 두세요.`;
           </div>
         </div>${right}`;
 
-      if (isUnregistered) {
+      if (isExcluded) {
+        if (iconWrapper) iconWrapper.innerHTML = iconWarn;
+        activeStageEl.innerHTML = '<span class="text-slate-400 font-bold font-mono text-[11px]">집계 제외 상태</span>';
+        banner.className = 'p-4 rounded-2xl border-2 bg-slate-900 border-slate-600 text-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl [overflow-wrap:anywhere]';
+        banner.innerHTML = bannerShell('', 'bg-slate-700 text-white', {
+          icon: '!', badge: '<span class="px-2 py-0.5 rounded text-[10px] font-black bg-slate-700 text-white">[집계 제외]</span>',
+          title: `${esc(activeEv.mappedName)} — 모든 제안사 집계에서 제외`, textCls: 'text-slate-300',
+          text: `제외 사유: ${esc(activeEv.excluded.reason)}`
+        }, '<button onclick="requestGoToStep(4)" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold self-start sm:self-auto shadow">Step 4에서 제외 해제 ➔</button>');
+      } else if (isUnregistered) {
         if (iconWrapper) iconWrapper.innerHTML = iconWarn;
         activeStageEl.innerHTML = '<span class="text-rose-400 font-bold font-mono text-[11px]">평가표 미등록 상태</span>';
         banner.className = 'p-4 rounded-2xl border-2 bg-rose-950/70 border-rose-500 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl';
@@ -5306,23 +5364,27 @@ rubric이 없으면 null로 두세요.`;
           title: `${esc(activeEv.mappedName)} 평가표 미등록`, textCls: 'text-rose-300',
           text: 'Step 2(평가표 촬영·실명)에서 평가표를 먼저 촬영 또는 업로드해야 검수가 가능합니다.'
         }, '<button onclick="requestGoToStep(2)" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold self-start sm:self-auto shadow">평가표 촬영하러 가기 ➔</button>');
-      } else if (st.isValid) {
+      } else if (st.isValid && !blankCheck) {
         if (iconWrapper) iconWrapper.innerHTML = iconOk;
-        activeStageEl.innerHTML = `<span class="text-emerald-400 font-mono text-[11px] font-bold">검수 통과 · ${esc(describeSource(vendorScore))}</span>`;
-        const how = st.totalBlank ? '표기 총점란이 비어 있어 항목별 확인으로 확정'
-          : `항목 합계(<strong>${st.calculatedSum}점</strong>) == 표기 총점(<strong>${st.writtenTotal}점</strong>)`;
-        banner.className = 'p-4 rounded-2xl border bg-emerald-950/30 border-emerald-500/40 text-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg';
+        const approved = st.exceptionApplied;
+        activeStageEl.innerHTML = `<span class="text-emerald-400 font-mono text-[11px] font-bold">${approved ? '예외 승인' : '검수 통과'} · ${esc(describeSource(vendorScore))}</span>`;
+        const compared = st.totalBlank ? '표기 총점란이 비어 있어 합계 대조 없이 원본 확인으로 확정'
+          : st.sumDiffers ? `항목 합계(<strong>${st.calculatedSum}점</strong>) ≠ 표기 총점(<strong>${st.writtenTotal}점</strong>)`
+            : `항목 합계(<strong>${st.calculatedSum}점</strong>) == 표기 총점(<strong>${st.writtenTotal}점</strong>)`;
+        const how = !approved ? compared
+          : `${compared}${st.gradeItems.length ? ` · 등급(수/우)과 점수가 다른 항목: ${esc(st.gradeItems.join(', '))}` : ''} — 예외 승인(항목 합계 반영). 사유: ${esc(vendorScore.exception.reason)}`;
+        banner.className = 'p-4 rounded-2xl border bg-emerald-950/30 border-emerald-500/40 text-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg [overflow-wrap:anywhere]';
         banner.innerHTML = bannerShell('', 'bg-emerald-500/20 text-emerald-400', {
           icon: iconOk.replace('w-4 h-4', 'w-6 h-6'),
           badge: `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${esc(describeSource(vendorScore))}</span>`,
-          title: `[${esc(activeVendor.code)}] 점수 검수 통과`, textCls: 'text-emerald-300/80', text: how
+          title: `[${esc(activeVendor.code)}] ${approved ? '예외 승인으로 확정' : '점수 검수 통과'}`, textCls: 'text-emerald-300/80', text: how
         }, `<span class="text-xs font-mono font-black text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 self-start sm:self-auto">확정: ${st.calculatedSum}점</span>`);
-      } else if (st.statusType === 'unconfirmed' || (st.hasZero && st.statusType === 'zero')) {
+      } else if (blankCheck || st.statusType === 'unconfirmed' || (st.hasZero && st.statusType === 'zero')) {
         const isZero = st.statusType === 'zero';
         if (iconWrapper) iconWrapper.innerHTML = iconWarn;
         activeStageEl.innerHTML = `<span class="text-amber-400 font-mono text-[11px] font-black">${isZero ? '0점 확인 필요' : '사람의 확인 필요'}</span>`;
         const why = isZero ? '0점이 적혀 있습니다. 원본이 0점이 맞으면 [확인 완료]를 누르세요.'
-          : (st.totalBlank ? '표기 총점란이 비어 있어 합계로 교차검증할 수 없습니다.' : '기계가 읽은 값을 사람이 아직 확인하지 않았습니다.') + ' 아래 손글씨 조각과 입력값을 대조한 뒤 [확인 완료]를 누르세요.';
+          : (st.totalBlank ? '표기 총점란이 비어 있어 합계로 교차검증할 수 없습니다. 원본 확인이 필요합니다.' : '기계가 읽은 값을 사람이 아직 확인하지 않았습니다.') + ' 아래 손글씨 조각과 입력값을 대조한 뒤 [확인 완료]를 누르세요.';
         banner.className = 'p-4 rounded-2xl border-2 bg-amber-950/30 border-amber-500/60 text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg';
         banner.innerHTML = bannerShell('', 'bg-amber-500/20 text-amber-300', {
           icon: iconWarn.replace('w-4 h-4', 'w-6 h-6'),
@@ -5501,6 +5563,7 @@ rubric이 없으면 null로 두세요.`;
           <div class="text-xs font-black text-white flex items-center gap-2 flex-wrap">
             <span>표기 총점 (수기 원본 합계)</span>
             ${st.isMismatch ? '<span class="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black">합계 불일치</span>'
+              : st.sumDiffers ? '<span class="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-black">합계 불일치 · 예외 승인</span>'
               : (st.totalBlank ? '<span class="text-[10px] bg-slate-700 text-slate-200 px-1.5 py-0.5 rounded font-black">합계란 공란</span>'
                 : (writtenVal !== '' && st.crossChecked ? '<span class="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-black">합계 일치</span>' : ''))}
           </div>
@@ -5588,7 +5651,9 @@ rubric이 없으면 null로 두세요.`;
       const res = run3StageInspectionForVendor(AppState.activeEvaluatorId, AppState.activeVendorId, true);
       renderStep3();
       const st = evaluateScoreStatus(res, AppState.settings.criteria);
-      if (st.isValid) showToast('검수 통과', `${describeSource(res)} — 합계 대조 결과 이상 없음`);
+      if (st.exceptionApplied) showToast('예외 승인 상태', `${describeSource(res)} — 불일치를 사유와 함께 예외 승인한 열입니다.`);
+      else if (blankTotalUnchecked(res, st)) showToast('검수 결과: 확인 필요', '합계란이 공란이라 원본 확인이 필요합니다.');
+      else if (st.isValid) showToast('검수 통과', `${describeSource(res)} — ${st.crossChecked ? '합계 대조 결과 이상 없음' : '합계란 공란 (원본 확인 완료)'}`);
       else showToast('검수 결과: 확인 필요', st.statusLabel);
     }
 
@@ -5628,7 +5693,7 @@ rubric이 없으면 null로 두세요.`;
       vendors.forEach(v => {
         const scoresList = [];
         evaluators.forEach(ev => {
-          if (!ev.hasImage) return;
+          if (!ev.hasImage || ev.excluded) return;
           const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
           if (st.emptyItems.length) return;
           scoresList.push({ evaluatorId: ev.id, score: st.calculatedSum, valid: st.isValid });
@@ -5649,7 +5714,7 @@ rubric이 없으면 null로 두세요.`;
         results[v.id] = {
           scoresList,
           count: n,
-          totalEvaluators: evaluators.length,
+          totalEvaluators: evaluators.filter(e => !e.excluded).length,
           rawSum: roundTo(rawSum, dig),
           rawAvg: roundTo(rawAvg, dig),
           trimmedApplied: n >= 3,
@@ -5677,16 +5742,17 @@ rubric이 없으면 null로 두세요.`;
 
     function step4Tally() {
       const criteria = AppState.settings.criteria, vendors = AppState.settings.vendors;
-      const t = { unreg: 0, registered: 0, slots: 0, valid: 0, unconfirmed: 0, errors: 0, bySource: { gemini: 0, 'local-ocr': 0, manual: 0 } };
+      const t = { unreg: 0, excluded: 0, registered: 0, slots: 0, valid: 0, unconfirmed: 0, errors: 0, bySource: { gemini: 0, 'local-ocr': 0, manual: 0 } };
       AppState.evaluators.forEach(ev => {
+        if (ev.excluded) { t.excluded++; return; }
         if (!ev.hasImage) { t.unreg++; return; }
         t.registered++;
         vendors.forEach(v => {
           const s = AppState.scores[ev.id]?.[v.id];
           const st = evaluateScoreStatus(s, criteria);
           t.slots++;
-          if (st.isValid) t.valid++;
-          else if (st.statusType === 'unconfirmed') t.unconfirmed++;
+          if (st.statusType === 'unconfirmed' || blankTotalUnchecked(s, st)) t.unconfirmed++;
+          else if (st.isValid) t.valid++;
           else t.errors++;
           const key = s && s.source === 'gemini' ? 'gemini' : (s && s.source === 'local-ocr' ? 'local-ocr' : 'manual');
           t.bySource[key]++;
@@ -5696,6 +5762,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function renderStep4() {
+      renderStep4Blockers();
       const results = calculateFinalAggregation();
       renderStep4EngineBanner();
       renderStep4Kpis(results);
@@ -5725,11 +5792,13 @@ rubric이 없으면 null로 두세요.`;
       const vendors = AppState.settings.vendors;
       const top = vendors.filter(v => results[v.id].rank === 1 && results[v.id].count > 0);
 
+      const provisional = !canExport();
+      const excludedSub = t.excluded ? `집계 ${t.registered}명 · 제외 ${t.excluded}명` : '';
       const cardsData = [
-        { label: '평가위원 총원', val: `${AppState.evaluators.length}명`, sub: t.unreg > 0 ? `⚠️ ${t.unreg}명 미등록 (집계 제외)` : '전원 등록 완료', color: 'blue' },
+        { label: '평가위원 총원', val: `${AppState.evaluators.length}명`, sub: t.unreg > 0 ? `⚠️ ${t.unreg}명 미등록 (집계 제외)${t.excluded ? ` · 제외 ${t.excluded}명` : ''}` : excludedSub || '전원 등록 완료', color: 'blue' },
         { label: '정상 검수율', val: `${t.slots ? Math.round((t.valid / t.slots) * 100) : 0}%`, sub: `${t.valid} / ${t.slots} 슬롯 완료${t.unconfirmed ? ` · ⚠️ 확인필요 ${t.unconfirmed}` : ''}`, color: 'emerald' },
-        { label: top.length > 1 ? '공동 1위 제안사' : '최종 1위 제안사', val: top.length ? top.map(v => v.code).join(', ') : '-', sub: top.length ? top.map(v => vendorDisplayName(v)).join(', ') : '집계 가능한 점수 없음', color: 'amber' },
-        { label: '1위 절사평균', val: top.length ? `${results[top[0].id].trimmedMean}점` : '-', sub: top.length && results[top[0].id].trimmedApplied ? '최고·최저 제외' : '3명 미만 — 단순 평균', color: 'indigo' }
+        { label: provisional ? (top.length > 1 ? '잠정 공동 1위' : '잠정 1위 제안사') : (top.length > 1 ? '공동 1위 제안사' : '최종 1위 제안사'), val: top.length ? top.map(v => v.code).join(', ') : '-', sub: top.length ? top.map(v => vendorDisplayName(v)).join(', ') : '집계 가능한 점수 없음', color: 'amber' },
+        { label: provisional ? '잠정 1위 절사평균' : '1위 절사평균', val: top.length ? `${results[top[0].id].trimmedMean}점` : '-', sub: top.length && results[top[0].id].trimmedApplied ? '최고·최저 제외' : '3명 미만 — 단순 평균', color: 'indigo' }
       ];
       cardsData.forEach(c => {
         const div = document.createElement('div');
@@ -5752,6 +5821,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function evaluatorNoteHtmlFull(ev, vendors, criteria) {
+      if (ev.excluded) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-slate-700 text-slate-200 font-bold">집계 제외</span>';
       if (!ev.hasImage) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 animate-pulse shadow">점검필요 (미등록)</span>';
       let hasEmpty = false, hasZero = false, hasMismatch = false, hasUnconf = false, allOk = true;
       vendors.forEach(v => {
@@ -5759,15 +5829,17 @@ rubric이 없으면 null로 두세요.`;
         if (st.hasEmpty) hasEmpty = true;
         if (st.hasZero) hasZero = true;
         if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) hasMismatch = true;
-        if (st.statusType === 'unconfirmed') hasUnconf = true;
+        if (st.statusType === 'unconfirmed' || blankTotalUnchecked(AppState.scores[ev.id]?.[v.id], st)) hasUnconf = true;
         if (!st.isValid) allOk = false;
       });
       if (hasEmpty) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 animate-pulse shadow">오류 (빈값)</span>';
       if (hasZero) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">점검필요</span>';
       if (hasMismatch) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 animate-pulse shadow">점검필요</span>';
       if (hasUnconf) return '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">확인필요</span>';
+      const sts = vendors.map(v => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria));
+      if (sts.some(st => st.exceptionApplied)) return '<span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/10 text-amber-300 font-bold border border-amber-500/30">완료 (예외 승인)</span>';
       const srcs = new Set(vendors.map(v => AppState.scores[ev.id]?.[v.id]?.source));
-      const label = srcs.size === 1 && srcs.has('gemini') ? '완료 (AI판독·합계검증)' : srcs.has('gemini') || srcs.has('local-ocr') ? '완료 (OCR·검증/확인)' : '완료';
+      const label = srcs.size === 1 && srcs.has('gemini') ? (sts.every(st => st.crossChecked) ? '완료 (AI판독·합계검증)' : '완료 (AI판독·원본확인)') : srcs.has('gemini') || srcs.has('local-ocr') ? '완료 (OCR·검증/확인)' : '완료';
       return `<span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20">${label}</span>`;
     }
 
@@ -5781,6 +5853,7 @@ rubric이 없으면 null로 두세요.`;
 
       const t = step4Tally();
       const warningBanner = document.getElementById('step4ErrorWarningBanner');
+      const provisional = !canExport();
       if (t.unreg > 0 || t.errors > 0 || t.unconfirmed > 0) {
         warningBanner.classList.remove('hidden');
         document.getElementById('step4ErrorWarningText').textContent =
@@ -5811,13 +5884,15 @@ rubric이 없으면 null로 두세요.`;
 
       let tbody = '<tbody class="divide-y divide-slate-800">';
       evaluators.forEach((ev, idx) => {
-        const isRegistered = ev.hasImage;
-        let rowBad = !isRegistered;
+        const isRegistered = ev.hasImage && !ev.excluded;
+        const missing = !isRegistered && !ev.excluded;           // 빨간 표시는 처리하지 않은 미등록에만 한다
+        let rowBad = missing;
 
         const vendorCells = vendors.map(v => {
           const s = AppState.scores[ev.id]?.[v.id];
           const st = evaluateScoreStatus(s, criteria);
           const val = st.calculatedSum;
+          if (ev.excluded) return `<td class="${pad} text-center bg-slate-950/60">${valBadge('제외', null, 'text-[11px] text-slate-400 bg-slate-800 border border-slate-600')}</td>`;
           if (!isRegistered) {
             return `<td class="${pad} text-center bg-rose-950/70 border-2 border-rose-500/80">
               ${valBadge(P ? '미등록' : '미등록 (집계 제외)', null, 'text-[11px] text-rose-300 bg-rose-900/60 border border-rose-500')}</td>`;
@@ -5831,7 +5906,7 @@ rubric이 없으면 null로 두세요.`;
             return `<td class="${pad} text-center bg-amber-950/60 border-2 border-amber-500 shadow-sm">
               ${valBadge(`${val}점`, ['점검필요', 'bg-amber-500 text-slate-950'], 'text-[11px] text-amber-200 bg-amber-900/80 border border-amber-400')}</td>`;
           }
-          if (st.statusType === 'unconfirmed') {
+          if (st.statusType === 'unconfirmed' || blankTotalUnchecked(s, st)) {
             return `<td class="${pad} text-center bg-amber-950/40 border-2 border-amber-500/70 shadow-sm">
               ${valBadge(`${val}점`, ['확인필요', 'bg-amber-500 text-slate-950'], 'text-[11px] text-amber-200 bg-amber-900/60 border border-amber-400')}</td>`;
           }
@@ -5856,14 +5931,14 @@ rubric이 없으면 null로 두세요.`;
         }).join('');
 
         const nameCell = P
-          ? `<td class="py-2 px-2 font-bold ${!isRegistered ? 'text-rose-300' : 'text-slate-200'}">
+          ? `<td class="py-2 px-2 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-200'}">
                <div class="whitespace-nowrap">평가위원 ${esc(ev.code)}</div>
-               <div class="text-[10px] font-semibold ${!isRegistered ? 'text-rose-400' : 'text-slate-400'} truncate max-w-[84px]">${ev.realName ? esc(ev.realName) : (isRegistered ? '-' : '미등록')}</div>
+               <div class="text-[10px] font-semibold ${missing ? 'text-rose-400' : 'text-slate-400'} truncate max-w-[84px]">${ev.excluded ? '집계 제외' : ev.realName ? esc(ev.realName) : (isRegistered ? '-' : '미등록')}</div>
                ${(() => { const n = evaluatorNoteHtml(ev, vendors, criteria, true); return isRegistered && !/>완료</.test(n) ? `<div class="mt-0.5">${n}</div>` : ''; })()}
              </td>`
-          : `<td class="py-3 px-4 font-bold ${!isRegistered ? 'text-rose-300' : 'text-slate-200'}">
+          : `<td class="py-3 px-4 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-200'}">
               ${esc(ev.mappedName)}
-              ${!isRegistered ? '<span class="ml-1 text-[9px] text-rose-400 font-black">(미등록)</span>' : ''}
+              ${!isRegistered ? `<span class="ml-1 text-[9px] ${missing ? 'text-rose-400' : 'text-slate-400'} font-black">${ev.excluded ? '(제외)' : '(미등록)'}</span>` : ''}
             </td>`;
 
         tbody += `
@@ -5894,12 +5969,12 @@ rubric이 없으면 null로 두세요.`;
           ${P ? '' : '<td></td>'}
         </tr>
         <tr class="bg-indigo-950/40 font-black border-t border-b border-indigo-500/40 ${P ? 'text-xs' : 'text-sm'}">
-          ${lbl('text-indigo-300', P ? '절사평균<br/><span class="text-[10px] font-bold">(최종)</span>' : '최고·최저 제외 절사평균 (최종)')}
+          ${lbl('text-indigo-300', P ? `절사평균<br/><span class="text-[10px] font-bold">(${provisional ? '잠정' : '최종'})</span>` : `최고·최저 제외 절사평균 (${provisional ? '잠정' : '최종'})`)}
           ${vendors.map(v => `<td class="${P ? 'py-2.5 px-1.5 text-sm' : 'py-3.5 px-3 text-base'} text-center font-mono text-indigo-300 font-black whitespace-nowrap">${results[v.id].trimmedMean}점</td>`).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
         <tr class="bg-slate-950 font-black ${P ? 'text-xs' : 'text-sm'}">
-          ${lbl('text-amber-400', '최종 순위')}
+          ${lbl('text-amber-400', provisional ? '잠정 순위' : '최종 순위')}
           ${vendors.map(v => {
             const r = results[v.id].rank;
             const tie = vendors.filter(x => results[x.id].rank === r).length > 1;
@@ -5919,7 +5994,7 @@ rubric이 없으면 null로 두세요.`;
       const t = step4Tally();
       document.getElementById('pdfProjectTitle').textContent = AppState.settings.projectName;
       document.getElementById('pdfMetaDate').textContent = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
-      document.getElementById('pdfMetaEvaluatorCount').textContent = `${AppState.evaluators.length}명 (집계 ${t.registered}명)`;
+      document.getElementById('pdfMetaEvaluatorCount').textContent = `${AppState.evaluators.length}명 (집계 ${t.registered}명${t.excluded ? ` · 제외 ${t.excluded}명` : ''})`;
       document.getElementById('pdfMetaMaxScore').textContent = `${AppState.settings.maxScore}점 만점`;
 
       const pdfTable = document.getElementById('pdfScoreTable');
@@ -5945,10 +6020,11 @@ rubric이 없으면 null로 두세요.`;
           const s = AppState.scores[ev.id]?.[v.id];
           const st = evaluateScoreStatus(s, criteria);
           const val = st.calculatedSum;
+          if (ev.excluded) return `<td style="${cell}">제외</td>`;
           if (!ev.hasImage) return `<td style="${red}">미등록 (집계 제외)</td>`;
           if (st.emptyItems.length) return `<td style="${red}">빈값 (오류·집계 제외)</td>`;
           if (st.hasZero) return `<td style="${amber}">${val} (점검필요)</td>`;
-          if (st.statusType === 'unconfirmed') return `<td style="${amber}">${val} (확인필요)</td>`;
+          if (st.statusType === 'unconfirmed' || blankTotalUnchecked(s, st)) return `<td style="${amber}">${val} (확인필요)</td>`;
           if (!st.isValid) return `<td style="${red}">${val} (점검필요)</td>`;
           let style = cell + ' font-family: monospace; font-weight: bold;', note = '';
           if (results[v.id].maxEvaluatorId === ev.id) { style += ' background: #dbeafe; color: #1e40af;'; note = ' (최고)'; }
@@ -5957,18 +6033,21 @@ rubric이 없으면 null로 두세요.`;
         }).join('');
 
         let noteStyle = cell + ' font-size: 9px; font-weight: bold;', noteText;
-        if (!ev.hasImage) { noteStyle += ' color: #dc2626; background: #ffe4e6;'; noteText = '점검필요(미등록)'; }
+        if (ev.excluded) { noteText = '집계 제외'; }
+        else if (!ev.hasImage) { noteStyle += ' color: #dc2626; background: #ffe4e6;'; noteText = '점검필요(미등록)'; }
         else {
-          let bad = false, unconf = false, empty = false;
+          let bad = false, unconf = false, empty = false, approved = false;
           vendors.forEach(v => {
             const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
+            if (st.exceptionApplied) approved = true;
             if (st.hasEmpty) empty = true;
-            else if (st.statusType === 'unconfirmed') unconf = true;
+            else if (st.statusType === 'unconfirmed' || blankTotalUnchecked(AppState.scores[ev.id]?.[v.id], st)) unconf = true;
             else if (!st.isValid) bad = true;
           });
           if (empty) { noteStyle += ' color: #dc2626; background: #ffe4e6;'; noteText = '오류(빈값)'; }
           else if (bad) { noteStyle += ' color: #dc2626; background: #ffe4e6;'; noteText = '점검필요'; }
           else if (unconf) { noteStyle += ' color: #92400e; background: #fef3c7;'; noteText = '확인필요'; }
+          else if (approved) { noteStyle += ' color: #92400e;'; noteText = '완료(예외 승인)'; }
           else {
             const srcs = new Set(vendors.map(v => AppState.scores[ev.id]?.[v.id]?.source));
             noteStyle += srcs.has('gemini') ? ' color: #7c3aed;' : ' color: #15803d;';
@@ -6011,6 +6090,83 @@ rubric이 없으면 null로 두세요.`;
       </tbody>`;
 
       pdfTable.innerHTML = html;
+      document.getElementById('pdfExceptionNotes').innerHTML = exceptionNotes().map(t => `<div class="pdf-avoid-break">※ ${esc(t)}</div>`).join('');
+    }
+
+    // =======================================================================
+    // 13b. FINALISATION: blockers, evaluator exclusion, exception records
+    // =======================================================================
+    const BLOCKER_LABEL = {
+      noEvaluator: '집계할 평가위원이 없습니다', unregistered: '미등록 — 등록하거나 사유를 남기고 제외', unread: '판독 대기·실패 — 다시 판독하거나 직접 입력 후 확인',
+      empty: '빈칸 — 반드시 수정', zero: '0점 — 원본 확인', over: '배점 초과 — 반드시 수정', grade: '등급·점수 불일치 — 정정 또는 예외 승인',
+      mismatch: '합계 불일치 — 정정 또는 예외 승인', unconfirmed: '판독 확인 필요', totalBlank: '합계란 공란 — 원본 확인', name: '성명 미확인'
+    };
+    function currentBlockers() { return SSJudge.collectBlockers(judgeState()); }
+    function canExport() { return !currentBlockers().length; }
+
+    // 모든 내보내기·전송이 거치는 관문. await 뒤에 파일이나 글을 내보내기 직전에도 다시 부른다.
+    function guardExport() {
+      const n = currentBlockers().length;
+      if (!n) return true;
+      showToast('⚠️ 잠정 결과는 내보낼 수 없습니다', `미해결 ${n}건을 처리해 주세요. Step 4 위쪽 목록에서 확인할 수 있습니다.`, 7000);
+      return false;
+    }
+
+    function markProvisional(on) { document.body.classList.toggle('provisional', on); }
+
+    function excludeEvaluator(id) {
+      if (guardBatchStart()) return;
+      const ev = AppState.evaluators.find(e => e.id === id);
+      if (!ev || ev.hasImage || ev.excluded) return;
+      const reason = (prompt(`${ev.mappedName}을(를) 모든 제안사 집계에서 제외합니다. 사유를 입력하세요. PDF와 엑셀에 남습니다.`) || '').trim();
+      if (!reason) { showToast('제외하지 않았습니다', '제외하려면 사유를 입력해야 합니다.'); return; }
+      ev.excluded = { reason, at: Date.now() };
+      saveAppState();
+      renderStep4();
+    }
+    function includeEvaluator(id) {
+      const ev = AppState.evaluators.find(e => e.id === id);
+      if (!ev) return;
+      ev.excluded = null;
+      saveAppState();
+      renderStep4();
+    }
+
+    function evaluatorCountText() {
+      const all = AppState.evaluators, excluded = all.filter(e => e.excluded).length;
+      return `${all.length}명${excluded ? ` (집계 ${all.filter(e => e.hasImage && !e.excluded).length}명 · 제외 ${excluded}명)` : ''}`;
+    }
+
+    function exceptionNotes() {
+      const { criteria, vendors } = AppState.settings;
+      const out = [];
+      AppState.evaluators.forEach(ev => {
+        if (ev.excluded) { out.push(`${ev.mappedName}: 집계 제외 — ${ev.excluded.reason}`); return; }
+        if (!ev.hasImage) return;
+        vendors.forEach(v => {
+          const s = AppState.scores[ev.id]?.[v.id];
+          const st = evaluateScoreStatus(s, criteria);
+          if (st.exceptionApplied) out.push(`${ev.mappedName} ${v.code}: 예외 승인(항목 합계 ${st.calculatedSum}점 반영) — ${s.exception.reason}`);
+        });
+      });
+      return out;
+    }
+
+    function renderStep4Blockers() {
+      const panel = document.getElementById('step4BlockerPanel');
+      const list = currentBlockers();
+      markProvisional(list.length > 0);
+      const excluded = AppState.evaluators.filter(e => e.excluded);
+      const excludedHtml = excluded.map(e => `<div class="flex items-center gap-2"><span class="flex-1 min-w-0">${esc(e.mappedName)} 제외: ${esc(e.excluded.reason)}</span><button onclick="includeEvaluator('${esc(e.id)}')" class="px-2 py-1 rounded bg-slate-800 text-white font-bold whitespace-nowrap">제외 해제</button></div>`).join('');
+      panel.className = `p-4 rounded-2xl border-2 text-xs space-y-2 min-w-0 [overflow-wrap:anywhere] ${list.length ? 'border-rose-500 bg-rose-950/50 text-rose-100' : 'border-emerald-500/40 bg-emerald-950/30 text-emerald-100'}`;
+      panel.innerHTML = `<div class="text-sm font-black">${list.length ? `잠정 집계 — 미해결 ${list.length}건 (내보내기 차단)` : '확정 가능 — 미해결 항목 없음'}</div>
+        ${list.length ? '<div class="flex flex-wrap gap-2"><button onclick="openReview()" class="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black">점수 검수</button><button onclick="openNameReview()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold">성명 확인</button></div>' : ''}
+        <div class="max-h-56 overflow-y-auto space-y-1">${list.map(b => {
+          const ev = AppState.evaluators.find(e => e.id === b.evaluatorId);
+          const v = AppState.settings.vendors.find(x => x.id === b.vendorId);
+          return `<div class="flex items-center gap-2"><span class="flex-1 min-w-0">${esc([ev && `평가위원 ${ev.code}`, v && v.code].filter(Boolean).join(' '))} ${esc(BLOCKER_LABEL[b.type] || b.type)}</span>
+            ${b.type === 'unregistered' ? `<button onclick="excludeEvaluator('${esc(ev.id)}')" class="px-2 py-1 rounded bg-slate-800 text-white font-bold whitespace-nowrap">위원 제외</button>` : ''}</div>`;
+        }).join('')}</div>${excludedHtml}`;
     }
 
     // =======================================================================
@@ -6024,7 +6180,7 @@ rubric이 없으면 null로 두세요.`;
       let text = `[스마트 평가점수 계산기 (SmartScore) 제안평가 최종 집계 보고서]\n\n`;
       text += `📌 사업명: ${AppState.settings.projectName}\n`;
       text += `📅 일시: ${new Date().toLocaleString('ko-KR')}\n`;
-      text += `👥 평가위원: 총 ${AppState.evaluators.length}명\n\n`;
+      text += `👥 평가위원: 총 ${evaluatorCountText()}\n\n`;
       text += `🏆 최종 순위 (최고·최저 제외 절사평균)\n`;
       text += `----------------------------------------\n`;
       sorted.forEach(v => {
@@ -6035,6 +6191,7 @@ rubric이 없으면 null로 두세요.`;
       text += `----------------------------------------\n`;
       text += `📊 위원별 세부 점수:\n`;
       AppState.evaluators.forEach((ev, idx) => {
+        if (ev.excluded) { text += `${idx + 1}. ${ev.mappedName}: [집계 제외 - ${ev.excluded.reason}]\n`; return; }
         if (!ev.hasImage) { text += `${idx + 1}. ${ev.mappedName}: [⚠️미등록 - 집계 제외]\n`; return; }
         const vScores = AppState.settings.vendors.map(v => {
           const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
@@ -6045,6 +6202,7 @@ rubric이 없으면 null로 두세요.`;
         }).join(' | ');
         text += `${idx + 1}. ${ev.mappedName}: ${vScores}\n`;
       });
+      exceptionNotes().forEach(note => { text += `\n※ ${note}`; });
       text += `\n※ 세부 PDF 집계표는 공식 보고서 문서를 참조 바랍니다.`;
       return text;
     }
@@ -6076,6 +6234,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function openKakaoShareModal() {
+      if (!guardExport()) return;
       document.getElementById('kakaoPcHint').classList.toggle('hidden', isMobileDevice());
       document.getElementById('kakaoShareModal').classList.remove('hidden');
     }
@@ -6090,6 +6249,7 @@ rubric이 없으면 null로 두세요.`;
       try {
         if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
       } catch (e) { /* fall through */ }
+      if (!canExport()) return false;                 // 기다리는 동안 미해결 항목이 생겼으면 복사하지 않는다
       try {
         const ta = document.createElement('textarea');
         ta.value = text; ta.setAttribute('readonly', '');
@@ -6131,7 +6291,8 @@ rubric이 없으면 null로 두세요.`;
     // on top and its lower part cut off. Render from scroll 0 with explicit scroll offsets, keep table rows whole
     // across page breaks, and restore the user's scroll position afterwards.
     async function generateReportPdfBlob(filename) {
-      try { populatePrintablePdfTemplate(calculateFinalAggregation()); } catch (e) { console.warn('PDF template refresh failed:', e); }
+      // 갱신에 실패하면 이전(잠정일 수 있는) 내용으로 파일을 만들지 않도록 오류를 그대로 올린다.
+      populatePrintablePdfTemplate(calculateFinalAggregation());
       const source = document.getElementById('pdfContent');
       const holder = document.createElement('div');
       holder.style.cssText = 'position:absolute; left:0; top:0; width:210mm; background:#fff; z-index:-1; pointer-events:none;';
@@ -6163,11 +6324,13 @@ rubric이 없으면 null로 두세요.`;
 
     async function sharePdfToKakao() {
       closeKakaoModal();
+      if (!guardExport()) return;
       const filename = `${safeFileBase()}_평가집계표.pdf`;
 
       showToast('카카오톡 PDF 전송 준비 중...', '잠시만 기다려 주세요.');
       try {
         const pdfBlob = await generateReportPdfBlob(filename);
+        if (!guardExport()) return;
         const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
 
         if (canShareFileToKakao(pdfFile)) {
@@ -6187,6 +6350,7 @@ rubric이 없으면 null로 두세요.`;
 
         // PC (or a phone whose share sheet failed): save the file, copy the summary only if the clipboard really
         // accepts it, and open KakaoTalk so the file can be dropped into the chat.
+        if (!guardExport()) return;                  // 공유 창에서 기다린 뒤일 수 있다
         saveBlobAs(pdfBlob, filename);
         const copied = await copyTextSafely(getKakaoSummaryText());
         showToast(copied ? 'PDF 저장 & 요약문 복사 완료' : 'PDF 저장 완료',
@@ -6201,6 +6365,7 @@ rubric이 없으면 null로 두세요.`;
 
     async function shareCsvToKakao() {
       closeKakaoModal();
+      if (!guardExport()) return;
       const f = buildSpreadsheetFile();
       const csvFile = new File([f.blob], f.filename, { type: f.type });
 
@@ -6215,42 +6380,50 @@ rubric이 없으면 null로 두세요.`;
         }
       }
 
-      downloadCsvReport();
+      if (!downloadCsvReport()) return;
       showToast('엑셀 저장 완료', '카카오톡 대화방에 저장된 엑셀 파일을 끌어다 놓으세요.', 6000);
       openKakaoTalkApp();
     }
 
     async function copyKakaoSummaryAndLaunch() {
       closeKakaoModal();
+      if (!guardExport()) return;
       const text = getKakaoSummaryText();
       if (await copyTextSafely(text)) {
         showToast('카카오톡 요약문 클립보드 복사 완료', '카카오톡 대화방에 붙여넣기 하세요.', 4000);
         openKakaoTalkApp();
       } else {
+        if (!guardExport()) return;
         showTextForManualCopy('자동 복사가 막혀 있습니다 — 아래 글을 길게 눌러 전체 선택 후 복사하세요', text);
       }
     }
 
     async function downloadPdfReport() {
+      if (!guardExport()) return;
       const filename = `${safeFileBase()}_평가종합집계표.pdf`;
 
       showToast('PDF 보고서 생성 중...', '잠시만 기다려 주세요.');
       try {
-        saveBlobAs(await generateReportPdfBlob(filename), filename);
+        const blob = await generateReportPdfBlob(filename);
+        if (!guardExport()) return;
+        saveBlobAs(blob, filename);
         showToast('PDF 다운로드 완료', `${filename} 파일이 저장되었습니다.`);
       } catch (err) {
         console.error('PDF export error:', err);
+        if (!guardExport()) return;
         showToast('PDF 생성 알림', 'PDF 변환에 실패하여 인쇄 대화상자로 연결합니다.');
         window.print();
       }
     }
 
     async function handleSendEmail() {
+      if (!guardExport()) return;
       const filename = `${safeFileBase()}_평가종합집계표.pdf`;
 
       if (navigator.canShare) {
         try {
           const pdfBlob = await generateReportPdfBlob(filename);
+          if (!guardExport()) return;
           const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
 
           if (navigator.canShare({ files: [pdfFile] })) {
@@ -6267,6 +6440,7 @@ rubric이 없으면 null로 두세요.`;
         }
       }
 
+      if (!guardExport()) return;
       document.getElementById('emailRecipientModal').classList.remove('hidden');
     }
 
@@ -6277,8 +6451,10 @@ rubric이 없으면 null로 두세요.`;
     async function executeEmailSend() {
       const recipient = document.getElementById('recipientEmailInput').value.trim();
       closeEmailModal();
+      if (!guardExport()) return;
 
       await downloadPdfReport();
+      if (!guardExport()) return;
 
       const results = calculateFinalAggregation();
       const subject = `[평가결과 보고] ${AppState.settings.projectName} 제안평가 집계표`;
@@ -6286,7 +6462,7 @@ rubric이 없으면 null로 두세요.`;
       let body = `안녕하십니까,\n\n${AppState.settings.projectName} 제안평가 최종 집계 결과 보고서입니다.\n`;
       body += `\n■ 사업명: ${AppState.settings.projectName}`;
       body += `\n■ 평가일시: ${new Date().toLocaleString('ko-KR')}`;
-      body += `\n■ 평가위원 수: ${AppState.evaluators.length}명\n`;
+      body += `\n■ 평가위원 수: ${evaluatorCountText()}\n`;
       body += `\n========================================`;
       body += `\n[최종 집계 결과 (최고/최저점 제외 절사평균)]`;
       body += `\n========================================\n`;
@@ -6318,19 +6494,23 @@ rubric이 없으면 null로 두세요.`;
 
       evaluators.forEach((ev, idx) => {
         let status = '정상완료';
-        if (!ev.hasImage) {
+        if (ev.excluded) {
+          status = '집계 제외';
+        } else if (!ev.hasImage) {
           status = '점검필요(미등록)';
         } else {
-          let empty = false, bad = false, unconf = false;
+          let empty = false, bad = false, unconf = false, approved = false;
           vendors.forEach(v => {
             const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
+            if (st.exceptionApplied) approved = true;
             if (st.hasEmpty) empty = true;
             else if (st.statusType === 'unconfirmed') unconf = true;
             else if (!st.isValid) bad = true;
           });
-          status = empty ? '오류(빈값)' : bad ? '점검필요' : unconf ? '확인필요' : '정상완료';
+          status = empty ? '오류(빈값)' : bad ? '점검필요' : unconf ? '확인필요' : approved ? '완료(예외 승인)' : '정상완료';
         }
         const scores = vendors.map(v => {
+          if (ev.excluded) return '제외';
           if (!ev.hasImage) return '미등록(집계제외)';
           const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
           if (st.emptyItems.length) return '빈값(오류)';
@@ -6346,11 +6526,14 @@ rubric이 없으면 null로 두세요.`;
       rows.push(['단순평균', '-', ...vendors.map(v => results[v.id].rawAvg), '-']);
       rows.push(['절사평균(최종)', '-', ...vendors.map(v => results[v.id].trimmedMean), '-']);
       rows.push(['최종순위', '-', ...vendors.map(v => `${results[v.id].rank}위`), '-']);
+      exceptionNotes().forEach(t => rows.push(['예외·제외 기록', t]));
       return rows;
     }
 
     function buildCsvReport() {
-      const q = (s) => (typeof s === 'number' ? String(s) : `"${String(s).replace(/"/g, '""')}"`);
+      // = + - @ (탭·CR 포함)로 시작하는 글은 스프레드시트가 수식으로 읽으므로 앞에 ' 를 붙인다. 빈 표시인 '-' 한 글자는 그대로 둔다.
+      const asText = (t) => (t.length > 1 && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t);
+      const q = (s) => (typeof s === 'number' ? String(s) : `"${asText(String(s)).replace(/"/g, '""')}"`);
       return '﻿' + buildSummaryRows().map(r => r.map(q).join(',')).join('\n') + '\n';
     }
 
@@ -6372,8 +6555,11 @@ rubric이 없으면 null로 두세요.`;
       ws1['!cols'] = [{ wch: 14 }, { wch: 24 }, ...vendors.map(() => ({ wch: 18 })), { wch: 16 }];
 
       // ---- Sheet 2: per-item check sheet ----
-      const vLabel = (v) => String(v.name || '').includes(v.code) ? v.name : vLabel(v);
+      const vLabel = (v) => String(v.name || '').includes(v.code) ? v.name : `${v.code} ${v.name}`;
       const sourceLabel = (s) => !s ? '-' : s.source === 'gemini' ? 'AI판독' : s.source === 'local-ocr' ? 'OCR' : '수기입력';
+      // 합계가 다른 열은 예외 승인을 받아도 '일치'라고 적지 않는다.
+      const sumMatchText = (st) => (!st.sumDiffers ? '일치' : st.exceptionApplied ? '불일치(예외 승인)' : '불일치');
+      const verdictText = (st) => (st.exceptionApplied ? '예외 승인' : st.statusType === 'valid' ? '정상' : st.statusLabel);
       const head = ['순번', '평가위원', '제안사',
         ...criteria.map(c => `${c.name} (${c.maxScore}점)`),
         '항목합계', '기재총점', '합계일치', '최고/최저 제외', '검수결과', '점검 내용', '입력방식'];
@@ -6390,7 +6576,8 @@ rubric이 없으면 null로 두세요.`;
         vendors.forEach(v => {
           const s = AppState.scores[ev.id]?.[v.id];
           const st = evaluateScoreStatus(s, criteria);
-          const items = (s && s.items) || {};
+          const counted = ev.hasImage && !ev.excluded;
+          const items = (!ev.excluded && s && s.items) || {};
           const itemCells = criteria.map(c => {
             const raw = items[c.id];
             if (raw === undefined || raw === null || String(raw).trim() === '') return '';
@@ -6399,10 +6586,10 @@ rubric이 없으면 null로 두세요.`;
           });
 
           let written = '', match = '-';
-          if (s && !isBlank(s.writtenTotal) && !isNaN(parseFloat(s.writtenTotal))) {
+          if (!ev.excluded && s && !isBlank(s.writtenTotal) && !isNaN(parseFloat(s.writtenTotal))) {
             written = parseFloat(s.writtenTotal);
-            match = (!ev.hasImage || st.hasEmpty) ? '-' : (st.isMismatch ? '불일치' : '일치');
-          } else if (s && s.totalBlank) {
+            match = (!ev.hasImage || st.hasEmpty) ? '-' : sumMatchText(st);
+          } else if (!ev.excluded && s && s.totalBlank) {
             written = '(공란)';
           }
 
@@ -6411,22 +6598,24 @@ rubric이 없으면 null로 두세요.`;
           else if (results[v.id].minEvaluatorId === ev.id) excluded = '최저점 제외';
 
           let verdict, detail = [];
-          if (!ev.hasImage) { verdict = '미등록(집계제외)'; }
-          else if (st.statusType === 'valid') { verdict = '정상'; }
-          else { verdict = st.statusLabel; }
-          if (ev.hasImage) {
+          if (ev.excluded) { verdict = '집계 제외'; detail.push(`제외 사유: ${ev.excluded.reason}`); }
+          else if (!ev.hasImage) { verdict = '미등록(집계제외)'; }
+          else { verdict = verdictText(st); }
+          if (counted) {
             if (st.emptyItems.length) detail.push(`빈값: ${st.emptyItems.join(', ')}`);
             if (st.zeroItems.length) detail.push(`0점: ${st.zeroItems.join(', ')}`);
             const over = criteria.filter(c => { const n = parseFloat(items[c.id]); return !isNaN(n) && n > c.maxScore; });
             if (over.length) detail.push(`배점초과: ${over.map(c => `${c.name}(${items[c.id]}>${c.maxScore})`).join(', ')}`);
-            if (st.isMismatch) detail.push(`항목합계 ${st.calculatedSum} ≠ 기재총점 ${written}`);
+            if (st.sumDiffers) detail.push(`항목합계 ${st.calculatedSum} ≠ 기재총점 ${written}`);
+            if (st.gradeItems.length) detail.push(`등급·점수 불일치: ${st.gradeItems.join(', ')}`);
+            if (st.exceptionApplied) detail.push(`예외 승인 사유: ${s.exception.reason}`);
           }
 
           s2.push([
             idx + 1, ev.mappedName, vLabel(v),
             ...itemCells,
-            ev.hasImage && !st.emptyItems.length ? st.calculatedSum : '',
-            written, match, excluded, verdict, detail.join(' / '), ev.hasImage ? sourceLabel(s) : '-'
+            counted && !st.emptyItems.length ? st.calculatedSum : '',
+            written, match, excluded, verdict, detail.join(' / '), counted ? sourceLabel(s) : '-'
           ]);
         });
       });
@@ -6434,7 +6623,7 @@ rubric이 없으면 null로 두세요.`;
       // Item averages per vendor (registered, complete sheets only) — helps spot outliers per criterion.
       s2.push([]);
       vendors.forEach(v => {
-        const valid = evaluators.filter(ev => ev.hasImage && !evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria).emptyItems.length);
+        const valid = evaluators.filter(ev => ev.hasImage && !ev.excluded && !evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria).emptyItems.length);
         const avg = (fn) => valid.length ? roundTo(valid.reduce((a, ev) => a + fn(ev), 0) / valid.length, 2) : '';
         s2.push(['', '항목 평균', vLabel(v),
           ...criteria.map(c => avg(ev => parseFloat(AppState.scores[ev.id][v.id].items[c.id]) || 0)),
@@ -6461,7 +6650,7 @@ rubric이 없으면 null로 두세요.`;
       };
       vendors.forEach(v => {
         const sts = evaluators.map(ev => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria));
-        const counted = evaluators.map((ev, i) => ev.hasImage && !sts[i].emptyItems.length);
+        const counted = evaluators.map((ev, i) => ev.hasImage && !ev.excluded && !sts[i].emptyItems.length);
         const nCount = counted.filter(Boolean).length;
         const avgOf = (fn) => nCount ? roundTo(evaluators.reduce((a, ev, i) => a + (counted[i] ? fn(ev, i) : 0), 0) / nCount, 2) : '';
 
@@ -6471,7 +6660,7 @@ rubric이 없으면 null로 두세요.`;
         s3.push(['평가항목', '배점', ...evaluators.map(ev => ev.mappedName), '항목 평균']);
         criteria.forEach(c => {
           s3.push([c.name, c.maxScore,
-            ...evaluators.map(ev => ev.hasImage ? numOrBlank(AppState.scores[ev.id]?.[v.id]?.items?.[c.id]) : '미등록'),
+            ...evaluators.map(ev => ev.excluded ? '제외' : ev.hasImage ? numOrBlank(AppState.scores[ev.id]?.[v.id]?.items?.[c.id]) : '미등록'),
             avgOf(ev => parseFloat(AppState.scores[ev.id][v.id].items[c.id]) || 0)]);
         });
         s3.push(['항목합계', AppState.settings.maxScore,
@@ -6480,20 +6669,20 @@ rubric이 없으면 null로 두세요.`;
         s3.push(['기재총점', '',
           ...evaluators.map(ev => {
             const s = AppState.scores[ev.id]?.[v.id];
-            if (!ev.hasImage || !s) return '';
+            if (!ev.hasImage || ev.excluded || !s) return '';
             if (!isBlank(s.writtenTotal) && !isNaN(parseFloat(s.writtenTotal))) return parseFloat(s.writtenTotal);
             return s.totalBlank ? '(공란)' : '';
           }), '']);
         s3.push(['합계일치', '',
           ...evaluators.map((ev, i) => {
             const s = AppState.scores[ev.id]?.[v.id];
-            if (!ev.hasImage || !s || sts[i].hasEmpty || sts[i].totalBlank) return '-';
-            return sts[i].isMismatch ? '불일치' : '일치';
+            if (!ev.hasImage || ev.excluded || !s || sts[i].hasEmpty || sts[i].totalBlank) return '-';
+            return sumMatchText(sts[i]);
           }), '']);
         s3.push(['최고/최저 제외', '',
           ...evaluators.map(ev => results[v.id].maxEvaluatorId === ev.id ? '최고점 제외' : results[v.id].minEvaluatorId === ev.id ? '최저점 제외' : ''), '']);
         s3.push(['검수결과', '',
-          ...evaluators.map((ev, i) => !ev.hasImage ? '미등록(집계제외)' : sts[i].statusType === 'valid' ? '정상' : sts[i].statusLabel), '']);
+          ...evaluators.map((ev, i) => ev.excluded ? '집계 제외' : !ev.hasImage ? '미등록(집계제외)' : verdictText(sts[i])), '']);
         s3.push([]);
       });
       const ws3 = XLSX.utils.aoa_to_sheet(s3);
@@ -6541,6 +6730,7 @@ rubric이 없으면 null로 두세요.`;
       const sumKeys = ['산정위원수', '단순합계', '단순평균', '항목합계', '기재총점', '합계일치', '최고/최저 제외', '검수결과'];
       const statusStyle = (v) => {
         const t = String(v);
+        if (/예외 승인/.test(t)) return st.warn;
         if (/불일치|점검필요|오류|빈값|미등록|배점초과/.test(t)) return st.bad;
         if (/확인필요/.test(t)) return st.warn;
         if (t === '최고점 제외') return st.high;
@@ -6557,7 +6747,7 @@ rubric이 없으면 null로 두세요.`;
         const first = String(row[0] ?? ''), second = String(row[1] ?? '');
         let kind = 'body';
         if (r === 0 && row.length === 1) kind = 'title';
-        else if (first === '사업명' || first === '평가일시') kind = 'meta';
+        else if (first === '사업명' || first === '평가일시' || first === '예외·제외 기록') kind = 'meta';   // 긴 사유는 남은 칸을 합친다
         else if (headerKeys.includes(first)) kind = 'header';
         else if (first.startsWith('■')) kind = 'section';
         else if (first === '절사평균(최종)') kind = 'final';
@@ -6568,6 +6758,7 @@ rubric이 없으면 null로 두세요.`;
         if (kind === 'title') rows[r] = { hpt: 26 };
         else if (kind === 'header') rows[r] = { hpt: 34 };
         else if (kind === 'section') rows[r] = { hpt: 22 };
+        else if (first === '예외·제외 기록') rows[r] = { hpt: 34 };
 
         const lastC = (kind === 'meta' || kind === 'section' || kind === 'title') ? width - 1 : row.length - 1;
         for (let c = 0; c <= lastC; c++) {
@@ -6602,6 +6793,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function downloadCsvReport() {
+      if (!guardExport()) return null;
       const f = buildSpreadsheetFile();
       saveBlobAs(f.blob, f.filename);
       if (f.type === 'text/csv') showToast('엑셀 라이브러리 미로드', '오프라인 상태라 단일 시트 CSV로 저장했습니다. 온라인에서 다시 저장하면 2개 시트 엑셀로 저장됩니다.', 6000);
@@ -6706,7 +6898,7 @@ rubric이 없으면 null로 두세요.`;
       const criteria = AppState.settings.criteria;
       // 1) moving on to Step 3 with unregistered evaluators
       if (targetStep === 3) {
-        const unreg = AppState.evaluators.filter(e => !e.hasImage);
+        const unreg = AppState.evaluators.filter(e => !e.hasImage && !e.excluded);
         if (unreg.length > 0) {
           openWarningModal(
             '⚠️ 미등록 평가표 존재 알림',
@@ -6727,6 +6919,7 @@ rubric이 없으면 null로 두세요.`;
         const list = [];
         let unreg = 0, errors = 0, unconfirmed = 0;
         AppState.evaluators.forEach(ev => {
+          if (ev.excluded) return;
           if (!ev.hasImage) { unreg++; list.push(`• ${ev.mappedName} : 평가표 미등록 (집계에서 제외됨)`); return; }
           AppState.settings.vendors.forEach(v => {
             const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
@@ -6830,6 +7023,8 @@ rubric이 없으면 null로 두세요.`;
       updateAiEngineHeaderBadge();
 
       goToStep(AppState.currentStep || 1);
+      // 인쇄는 막을 수 없으므로, 미해결 항목이 있으면 인쇄물에 '잠정'을 찍는다. 어느 단계에서 인쇄해도 그때의 상태를 본다.
+      window.addEventListener('beforeprint', () => markProvisional(!canExport()));
 
       if (restored) {
         showToast('작업 상태가 100% 안전하게 복원되었습니다.', '새로고침 방어로 이전 설정과 점수가 보존되었습니다.');
