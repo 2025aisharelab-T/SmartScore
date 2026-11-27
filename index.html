@@ -528,6 +528,8 @@
           <p class="text-xs text-slate-300 mt-1">개별 항목 합계와 표기 총점을 3단계로 검수합니다. 기계가 읽은 값은 합계가 맞거나 사람이 확인해야 확정되며, 미등록·불일치는 적색/주황색으로 경고합니다.</p>
         </div>
         <div class="grid grid-cols-3 sm:flex sm:items-center gap-2 sm:self-auto">
+          <button onclick="openReview()" id="btnOpenReview" class="px-2 sm:px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] sm:text-xs font-black whitespace-nowrap disabled:cursor-default">확인 필요 검수</button>
+          <button onclick="openNameReview()" id="btnOpenNameReview" class="px-2 sm:px-3 py-2.5 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 text-[11px] sm:text-xs font-bold whitespace-nowrap">성명 확인</button>
           <button onclick="runAiBatchInspectionForAll()" class="flex items-center justify-center gap-1.5 px-2 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 text-white text-[11px] sm:text-xs font-bold whitespace-nowrap shadow-md shadow-purple-600/30 active:scale-95 transition" title="저장된 원본 사진을 AI가 다시 읽어 화면 입력값과 비교합니다">
             <svg class="hidden sm:block w-4 h-4 text-purple-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
             <span class="sm:hidden">🤖 전원 AI</span><span class="hidden sm:inline">🤖 전원 AI 재판독 대조</span>
@@ -899,6 +901,17 @@
         <button onclick="closeBatchModal()" id="btnBatchCancel" class="py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold disabled:opacity-40">취소</button>
         <button onclick="startBatch()" id="btnBatchStart" class="py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black disabled:opacity-40">판독 시작</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Focused review / name check. The full-photo viewer (z-[95]) and toasts (z-[100]) stay above it. -->
+  <div id="reviewModal" class="fixed inset-0 z-50 flex items-center justify-center p-2 bg-slate-950/90 hidden">
+    <div class="w-full max-w-2xl max-h-[96vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl p-3 sm:p-4 gap-3">
+      <div class="flex items-start justify-between gap-2">
+        <h3 id="reviewTitle" class="text-sm font-bold text-white min-w-0" style="overflow-wrap:anywhere"></h3>
+        <button onclick="closeReview()" id="btnReviewClose" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold whitespace-nowrap">닫기</button>
+      </div>
+      <div id="reviewBody" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-3"></div>
     </div>
   </div>
 
@@ -3786,13 +3799,19 @@ rubric이 없으면 null로 두세요.`;
       }
     }
 
+    // 사람이 직접 입력하거나 확인한 성명
+    function setHumanName(ev, val) {
+      const name = val.trim();
+      ev.realName = name;
+      ev.nameConfirmed = !!name;
+      ev.nameRev = (ev.nameRev || 0) + 1;
+      ev.mappedName = name ? `평가위원 ${ev.code} (${name})` : `평가위원 ${ev.code}`;
+    }
+
     function handleManualNameChange(val) {
       const activeEv = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       if (!activeEv) return;
-      activeEv.realName = val.trim();
-      activeEv.nameConfirmed = !!val.trim();          // 사람이 직접 입력
-      activeEv.nameRev = (activeEv.nameRev || 0) + 1;
-      activeEv.mappedName = val.trim() ? `평가위원 ${activeEv.code} (${val.trim()})` : `평가위원 ${activeEv.code}`;
+      setHumanName(activeEv, val);
       document.getElementById('activeSlotTitle').textContent = activeEv.mappedName;
       saveAppState();
       renderEvaluatorSlotGrid();
@@ -4193,7 +4212,8 @@ rubric이 없으면 null로 두세요.`;
       return AppState.evaluators.filter(ev => !ev.excluded && ev.batch && (ev.batch.state === 'queued' || ev.batch.state === 'reading') && !hasHumanInput(ev)).map(ev => ev.id);
     }
     function hasHumanInput(ev) {
-      return AppState.settings.vendors.some(v => { const s = AppState.scores[ev.id]?.[v.id]; return s && (s.edited || s.confirmed); });
+      // humanRev: 값을 바꾸지 않은 확인(검수 화면의 칸 단위 확인)도 사람 입력이다.
+      return AppState.settings.vendors.some(v => { const s = AppState.scores[ev.id]?.[v.id]; return s && (s.edited || s.confirmed || s.humanRev); });
     }
     // 사람이 이 시트에 남긴 입력. humanRev·nameRev 는 같은 값을 다시 입력한 경우도 구별한다.
     function humanInputSnapshot(ev) {
@@ -4345,6 +4365,481 @@ rubric이 없으면 null로 두세요.`;
     }
 
     // =======================================================================
+    // 12b. FOCUSED REVIEW (suspect items only) & NAME CHECK
+    // =======================================================================
+    const CONFIRMED_LOG = '✅ 사람이 원본과 대조하여 확인함';
+    const REVIEW_CHANGED_MSG = '화면을 연 뒤에 이 항목의 내용이 바뀌어 아무것도 저장하지 않았습니다. 최신 내용을 다시 확인해 주세요.';
+    let reviewMode = null;        // null | 'items' | 'names'
+    let reviewSeq = 0;            // 마지막으로 요청한 화면만 그린다
+    let reviewToken = 0;          // 화면의 버튼은 자신이 그려진 화면에서만 작동한다
+    let reviewIndex = 0;
+    let reviewCursor = null;      // 보여줄 항목 { evaluatorId, vendorId, key }
+    let reviewView = null;        // 지금 그려진 항목 { token, item, keys, record, signature, paintedAt, moved }
+    let nameView = null;          // 지금 그려진 성명 화면 { token, rows: [{ evaluatorId, signature, shown }] }
+
+    function judgeState() {
+      return { evaluators: AppState.evaluators, scores: AppState.scores, vendors: AppState.settings.vendors, criteria: AppState.settings.criteria };
+    }
+    const nameIsConfirmed = ev => !!(ev.nameConfirmed && String(ev.realName || '').trim());
+    const nameTargets = () => AppState.evaluators.filter(e => e.hasImage && !e.excluded);
+
+    function updateReviewButtons() {
+      const n = SSJudge.buildReviewQueue(judgeState()).length;
+      const b = document.getElementById('btnOpenReview');
+      if (b) { b.textContent = `확인 필요 ${n}건 검수`; b.disabled = !n; b.classList.toggle('opacity-40', !n); }
+      const targets = nameTargets(), left = targets.filter(e => !nameIsConfirmed(e)).length;
+      const nb = document.getElementById('btnOpenNameReview');
+      if (nb) nb.textContent = left ? `성명 확인 ${left}명` : targets.length ? '성명 확인 완료' : '성명 확인';
+    }
+
+    const reviewOpen = () => !document.getElementById('reviewModal').classList.contains('hidden');
+
+    // 화면 종류를 바꿀 때 이전 화면을 바로 지워, 이전 화면의 버튼이 남지 않게 한다.
+    function showReviewModal(mode) {
+      reviewMode = mode;
+      reviewSeq++;
+      reviewView = null;
+      nameView = null;
+      document.getElementById('reviewTitle').textContent = mode === 'names' ? '평가위원 성명 확인' : '검수 항목';
+      document.getElementById('reviewBody').innerHTML = '<p class="text-xs text-slate-400">불러오는 중...</p>';
+      document.getElementById('reviewModal').classList.remove('hidden');
+    }
+    function openReview() {
+      showReviewModal('items');
+      reviewIndex = 0;
+      reviewCursor = null;
+      return renderReview();
+    }
+    function closeReview() {
+      reviewMode = null;
+      reviewSeq++;
+      reviewView = null;
+      nameView = null;
+      document.getElementById('reviewModal').classList.add('hidden');
+      document.getElementById('reviewBody').innerHTML = '';
+      if (AppState.currentStep === 3) renderStep3(); else if (AppState.currentStep === 4) renderStep4(); else if (AppState.currentStep === 2) renderStep2();
+    }
+
+    const sameReviewItem = (a, b) => !!a && !!b && a.evaluatorId === b.evaluatorId && a.vendorId === b.vendorId && a.key === b.key;
+    const reviewKeyLabel = k => k === '__total' ? '적힌 총점' : ((AppState.settings.criteria.find(c => c.id === k) || {}).name || k);
+    const reviewValueOf = (s, k) => (k === '__total' ? s.writtenTotal : s.items[k]) ?? '';
+    const reviewShown = v => isBlank(v) ? '(빈값)' : String(v);
+
+    // 화면에 보인 내용. 하나라도 달라지면 그 화면에서 누른 동작은 적용하지 않는다.
+    function reviewSignature(evId, s) {
+      const ev = AppState.evaluators.find(e => e.id === evId) || {};
+      return JSON.stringify([ev.capturedAt || null, ev.fileHash || '', AppState.settings.criteria.map(c => [c.id, c.maxScore, c.rubric || null]),
+        s.items, s.writtenTotal, !!s.totalBlank, s.source, !!s.edited, !!s.confirmed, s.confirmedAt || 0, s.humanRev || 0,
+        s.unreviewed || null, s.review || null, s.grades || null, s.exception || null, s.aiSuggestions || null, s.sumSuggestions || null]);
+    }
+
+    async function renderReview() {
+      if (reviewMode !== 'items') return;
+      const seq = ++reviewSeq;
+      let crops = null, cropsOf = null;
+      for (;;) {
+        const queue = SSJudge.buildReviewQueue(judgeState());
+        if (!queue.length) {
+          reviewView = null;
+          reviewCursor = null;
+          document.getElementById('reviewTitle').textContent = '검수할 항목이 없습니다';
+          document.getElementById('reviewBody').innerHTML = '<p class="text-xs text-slate-400">지금 확인할 의심 항목이 없습니다. 성명은 [성명 확인] 화면에서 확인합니다.</p>';
+          updateReviewButtons();
+          return;
+        }
+        let at = queue.findIndex(q => sameReviewItem(q, reviewCursor));
+        if (at < 0) at = Math.max(0, Math.min(reviewIndex, queue.length - 1));
+        const item = queue[at];
+        if (item.evaluatorId === cropsOf) {
+          reviewIndex = at;
+          reviewCursor = item;
+          paintReview(item, crops);
+          return;
+        }
+        crops = await getCellCrops(item.evaluatorId);
+        // 기다리는 동안 닫았거나, 성명 화면으로 바꿨거나, 다시 그리기를 요청했으면 그리지 않는다.
+        if (seq !== reviewSeq || reviewMode !== 'items' || !reviewOpen()) return;
+        cropsOf = item.evaluatorId;
+      }
+    }
+
+    function paintReview(item, crops) {
+      const body = document.getElementById('reviewBody');
+      const s = ensureScoreSlot(item.evaluatorId, item.vendorId);
+      const keys = item.key ? [item.key] : [...AppState.settings.criteria.map(c => c.id), '__total'];
+      const moved = !sameReviewItem(reviewView && reviewView.item, item);
+      const token = ++reviewToken;
+      reviewView = { token, item, keys, record: s, signature: reviewSignature(item.evaluatorId, s), paintedAt: performance.now(), moved };
+
+      const rows = keys.map((k, i) => {
+        const diff = s.review && s.review.diffs && s.review.diffs[k];
+        const crop = crops[`${item.vendorId}|${k}`];
+        const current = reviewValueOf(s, k);
+        const pick = (v, which, tag) => isBlank(v) || !isFinite(Number(v)) ? '' :
+          `<button type="button" onclick="reviewPick(${token}, ${i}, ${which})" data-review-pick="${which}" class="px-3 py-2 rounded-lg bg-indigo-700 text-white text-xs font-black whitespace-nowrap">${tag} ${Number(v)}</button>`;
+        const firstTag = s.source === 'gemini' && !s.edited ? '1차' : '현재 값';
+        const readings = diff ? `1차 ${reviewShown(diff[0])} · 2차 ${reviewShown(diff[1])}`
+          : `${firstTag} ${reviewShown(current)} · 2차에서 다른 값 기록 없음`;
+        const grade = s.grades && s.grades[k];
+        return `<div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 min-w-0">
+          <div class="text-xs font-bold text-slate-200 break-words">${esc(reviewKeyLabel(k))}</div>
+          ${crop ? `<img src="${esc(crop)}" alt="원본 칸" onclick="openReviewPhoto(${token})" class="w-full ${item.key ? 'h-40' : 'h-20'} object-contain bg-white rounded-lg cursor-zoom-in" />`
+            : `<div class="text-[11px] text-amber-300">칸을 잘라내지 못했습니다. <button type="button" onclick="openReviewPhoto(${token})" data-review-nocrop class="underline font-bold">원본 전체를 확인하세요.</button></div>`}
+          <div class="text-[11px] text-slate-400 font-mono break-words" style="overflow-wrap:anywhere">${esc(readings)}</div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${diff ? pick(diff[0], 0, '1차') + pick(diff[1], 1, '2차') : item.key ? pick(current, -1, firstTag) : ''}
+            <input type="number" inputmode="decimal" step="any" min="0" data-review-row="${i}" value="${esc(current)}" aria-label="${esc(reviewKeyLabel(k))} 직접 입력" placeholder="직접 입력"
+              class="w-28 bg-slate-900 border border-slate-600 rounded-lg px-2 py-2 text-sm text-white font-bold" onwheel="this.blur()"
+              onkeydown="reviewEnter(event, ${token})" ${item.key ? '' : `oninput="refreshReviewActions(${token})" onchange="reviewColumnChange(${token}, ${i})"`} />
+            ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">원본 등급: ${grade === 'su' ? '수' : '우'}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
+          </div></div>`;
+      }).join('');
+
+      const nav = 'py-2.5 px-1 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold';
+      const main = 'w-full h-full py-2.5 px-1 rounded-xl text-xs font-black disabled:opacity-40';
+      body.innerHTML = `
+        <div id="reviewInfo" class="text-xs text-amber-200 space-y-1 break-words" style="overflow-wrap:anywhere"></div>
+        <div class="${item.key ? 'space-y-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-2'}">${rows}</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button type="button" onclick="moveReview(-1)" id="btnReviewPrev" class="${nav}">◀ 이전</button>
+          <button type="button" onclick="openReviewPhoto(${token})" id="btnReviewPhoto" class="${nav}">원본 전체 보기</button>
+          <button type="button" onclick="moveReview(1)" id="btnReviewNext" class="${nav}">다음 ▶</button>
+          <div>${item.key
+            ? `<button type="button" onclick="reviewCellConfirm(${token})" id="btnReviewCell" class="${main} bg-amber-500 text-slate-950">입력값으로 확정</button>`
+            : `<button type="button" onclick="confirmReviewItem(${token})" id="btnReviewColumn" class="${main} bg-amber-500 text-slate-950">원본 확인 완료</button>
+               <button type="button" onclick="approveReviewException(${token})" id="btnReviewException" class="${main} bg-rose-700 text-white">사유 기록 후 예외 승인</button>`}
+          </div>
+        </div>`;
+      refreshReviewInfo();
+      refreshReviewActions(token);
+      if (moved) {
+        body.scrollTop = 0;
+        const first = body.querySelector('[data-review-row]');
+        if (first && item.key && !isPhoneLayout()) { first.focus({ preventScroll: true }); first.select(); }
+      }
+      updateReviewButtons();
+    }
+
+    // 제목, 확인 사유, 수정 후보. 입력칸과 버튼은 다시 만들지 않는다. 수정 후보는 글로만 보여준다.
+    function refreshReviewInfo() {
+      const { item, record: s } = reviewView;
+      const st = evaluateScoreStatus(s, AppState.settings.criteria);
+      const ev = AppState.evaluators.find(e => e.id === item.evaluatorId);
+      const vendor = AppState.settings.vendors.find(v => v.id === item.vendorId);
+      const total = SSJudge.buildReviewQueue(judgeState()).length;
+      document.getElementById('reviewTitle').textContent =
+        `${reviewIndex + 1}/${total} · 평가위원 ${ev.code} · ${vendor.code} ${vendorDisplayName(vendor)} · ${item.key ? reviewKeyLabel(item.key) : '열 전체'}`;
+
+      const messages = ((s.review && s.review.reasons) || []).filter(r => !item.key || r.key === item.key).map(r => r.msg).filter(Boolean);
+      if (ev.batch && ev.batch.state === 'failed' && !s.confirmed) messages.push(`자동 판독을 마치지 못한 시트입니다${ev.batch.error ? `: ${ev.batch.error}` : ''}`);
+      if (!messages.length) messages.push(st.isValid && st.totalBlank ? '합계란이 공란이라 합계로 대조할 수 없습니다. 원본을 확인해 주세요.' : st.statusLabel);
+      const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])];
+      const conflict = st.statusType === 'mismatch' || st.statusType === 'grade';
+      document.getElementById('reviewInfo').innerHTML = `
+        ${messages.map(m => `<div>• ${esc(m)}</div>`).join('')}
+        ${s.review && s.review.note ? `<div class="font-bold">${esc(s.review.note)}</div>` : ''}
+        ${suggestions.length ? `<div id="reviewSuggestions" class="text-slate-300"><div class="font-bold text-amber-300">수정 후보 (자동 적용하지 않음 · 원본 확인 필요)</div>${suggestions.map(t => `<div>- ${esc(t)}</div>`).join('')}</div>` : ''}
+        ${!item.key ? `<div class="font-mono text-slate-200">항목 합계 ${st.calculatedSum} / 적힌 총점 ${esc(st.totalBlank ? '(합계란 공란)' : reviewShown(s.writtenTotal))} — 현재 상태: ${esc(st.statusLabel)}</div>` : ''}
+        ${!item.key && (st.hasEmpty || st.hasOverMax) ? '<div class="text-rose-300 font-bold">빈칸이나 배점 초과를 먼저 수정해야 확인할 수 있습니다.</div>' : ''}
+        ${!item.key && s.confirmed && conflict ? '<div class="text-slate-300">원본 확인을 마쳤습니다. 점수를 정정하거나, 원본에 그렇게 적혀 있으면 사유를 기록하고 예외 승인하세요.</div>' : ''}`;
+    }
+
+    // 확인 버튼은 아직 저장하지 않은 입력까지 반영해 켜고 끈다. 버튼은 새로 만들지 않는다(누르는 중인 클릭이 사라지지 않게).
+    function refreshReviewActions(token) {
+      if (!reviewView || reviewView.token !== token || reviewView.item.key) return;
+      const { record: s, keys } = reviewView;
+      const draft = { ...s, items: { ...s.items } };
+      document.querySelectorAll('#reviewBody [data-review-row]').forEach(input => {
+        const k = keys[input.dataset.reviewRow], v = readReviewInput(input) ?? '';
+        if (k !== '__total') draft.items[k] = v;
+        else { draft.writtenTotal = v; if (v !== '') draft.totalBlank = false; }
+      });
+      const type = evaluateScoreStatus(s, AppState.settings.criteria).statusType;
+      const exception = !!s.confirmed && (type === 'mismatch' || type === 'grade');
+      const column = document.getElementById('btnReviewColumn');
+      column.classList.toggle('hidden', exception);
+      column.disabled = !SSJudge.canConfirmColumn(draft, AppState.settings.criteria);
+      document.getElementById('btnReviewException').classList.toggle('hidden', !exception);
+    }
+
+    // 지금 화면의 항목이 그릴 때 그대로일 때만 돌려준다. 아니면 아무것도 바꾸지 않고 다시 그린다.
+    function boundReview(token) {
+      const view = reviewView;
+      if (reviewMode !== 'items' || !view || view.token !== token) return null;
+      const { item } = view;
+      const queue = SSJudge.buildReviewQueue(judgeState());
+      const at = queue.findIndex(q => sameReviewItem(q, item));
+      const s = AppState.scores[item.evaluatorId]?.[item.vendorId];
+      if (at < 0 || s !== view.record || reviewSignature(item.evaluatorId, s) !== view.signature) {
+        reviewView = null;
+        showToast('검수 항목이 바뀌었습니다', REVIEW_CHANGED_MSG, 6000);
+        renderReview();
+        return null;
+      }
+      return { view, item, s, queue, at };
+    }
+    // 새 항목이 뜨자마자 들어온 두 번째 클릭은 보지 않은 항목을 확정할 수 있어 무시한다.
+    const reviewTooSoon = () => !!reviewView && reviewView.moved && performance.now() - reviewView.paintedAt < 350;
+
+    // 빈칸은 '', 숫자가 아니거나 음수인 입력은 null (0 이나 빈칸으로 바꾸지 않는다)
+    function readReviewInput(input) {
+      if (input.validity && input.validity.badInput) return null;
+      const t = input.value.trim();
+      if (t === '') return '';
+      const n = Number(t);
+      return isFinite(n) && n >= 0 ? n : null;
+    }
+    const warnBadReviewInput = () => showToast('입력을 확인해 주세요', '0 이상의 숫자만 입력할 수 있습니다. 저장하지 않았습니다.');
+
+    // 값이 실제로 달라질 때만 직접 수정으로 기록한다.
+    function applyReviewValue(s, key, value) {
+      if (String(reviewValueOf(s, key)) === String(value)) return false;
+      if (key === '__total') {
+        s.writtenTotal = value;
+        if (value !== '') s.totalBlank = false;
+        delete s.unreviewed['__total'];
+        markManualEdit(s);
+      } else {
+        s.items[key] = value;
+        markManualEdit(s, key);
+      }
+      return true;
+    }
+
+    const sameReviewColumn = (a, b) => a.evaluatorId === b.evaluatorId && a.vendorId === b.vendorId;
+
+    // 처리한 뒤 갈 곳: 같은 제안사가 열 전체 확인으로 남으면 그 화면, 아니면 원래 순서의 다음 항목.
+    // 열 전체 화면을 보던 중 칸 단위 항목으로 바뀌었으면 그 열의 남은 칸으로 간다.
+    // 반환값은 같은 열에서 이어서 확인할 항목(열 전체 화면으로 가는 경우 포함).
+    function advanceReview(ctx) {
+      ctx.view.token = 0;                 // 다음 화면이 그려지기 전에 이전 버튼을 다시 눌러도 반응하지 않는다
+      const queue = SSJudge.buildReviewQueue(judgeState());
+      const column = queue.find(q => sameReviewColumn(q, ctx.item) && (q.key === null || ctx.item.key === null));
+      const next = ctx.queue.slice(ctx.at + 1).map(old => queue.find(q => sameReviewItem(q, old))).find(Boolean);
+      reviewCursor = column || next || null;
+      reviewIndex = reviewCursor ? queue.findIndex(q => sameReviewItem(q, reviewCursor)) : ctx.at;
+      renderReview();
+      return column || null;
+    }
+
+    function moveReview(d) {
+      if (reviewMode !== 'items') return;
+      const queue = SSJudge.buildReviewQueue(judgeState());
+      const at = queue.findIndex(q => sameReviewItem(q, reviewCursor));
+      // 보던 항목이 목록에서 빠졌으면 그 자리에 있는 항목이 이미 '다음'이다.
+      const to = at >= 0 ? at + d : reviewIndex + (d < 0 ? -1 : 0);
+      reviewIndex = Math.max(0, Math.min(to, queue.length - 1));
+      reviewCursor = queue[reviewIndex] || null;
+      renderReview();
+    }
+
+    function openReviewPhoto(token) {
+      if (reviewView && reviewView.token === token) viewEvaluatorSheetPhoto(reviewView.item.evaluatorId);
+    }
+
+    // 칸 단위 항목: 값을 정하면 그 칸을 처리하고 넘어간다.
+    function commitReviewCell(ctx, value) {
+      const { item, s } = ctx;
+      if (value === null) { warnBadReviewInput(); return; }
+      if (value === '') { showToast('값이 필요합니다', '원본의 점수를 입력해 주세요.'); return; }
+      const changed = applyReviewValue(s, item.key, value);
+      const confirmed = SSJudge.resolveReviewItem(s, AppState.settings.criteria, item.key);
+      const processed = confirmed || !!(s.review && s.review.done && s.review.done[item.key]);
+      if (!changed && !processed) { showToast('처리하지 못했습니다', '최신 내용을 다시 확인해 주세요.'); renderReview(); return; }
+      if (confirmed) s.logs = [...(s.logs || []), CONFIRMED_LOG];
+      const st = recordHumanInput(s, changed);
+      const column = advanceReview(ctx);
+      if (!processed) showToast('값은 저장했지만 확인 처리는 하지 못했습니다', '다시 확인해 주세요.');
+      else if (column && confirmed) showToast('원본 확인을 기록했지만 문제가 남아 있습니다', `${st.statusLabel} — 점수를 정정하거나 예외 승인해 주세요.`, 6000);
+      else if (column) showToast('열 전체 확인이 필요합니다', `${st.statusLabel} — 이 제안사의 점수와 총점을 함께 확인해 주세요.`, 6000);
+    }
+
+    function reviewPick(token, row, which) {
+      if (reviewTooSoon()) return;
+      const ctx = boundReview(token);
+      if (!ctx) return;
+      const key = ctx.view.keys[row];
+      const value = which < 0 ? reviewValueOf(ctx.s, key) : ctx.s.review?.diffs?.[key]?.[which];
+      if (isBlank(value) || !isFinite(Number(value))) return;
+      if (ctx.item.key) { commitReviewCell(ctx, Number(value)); return; }
+      if (applyReviewValue(ctx.s, key, Number(value))) { recordHumanInput(ctx.s, true); afterColumnEdit(ctx, true); }
+    }
+
+    function reviewCellConfirm(token) {
+      if (reviewTooSoon()) return;
+      const ctx = boundReview(token);
+      if (!ctx || !ctx.item.key) return;
+      commitReviewCell(ctx, readReviewInput(document.querySelector('#reviewBody [data-review-row]')));
+    }
+
+    function reviewEnter(event, token) {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (event.repeat || event.isComposing || !reviewView || reviewView.token !== token) return;  // 누르고 있는 Enter 로 연달아 확정하지 않는다
+      if (reviewView.item.key) reviewCellConfirm(token); else confirmReviewItem(token);
+    }
+
+    // 열 전체 화면에서 값을 바꾼 뒤: 열이 목록에 남으면 입력칸을 그대로 두고 상태만 갱신한다.
+    function afterColumnEdit(ctx, repaint) {
+      const queue = SSJudge.buildReviewQueue(judgeState());
+      const at = queue.findIndex(q => sameReviewItem(q, ctx.item));
+      if (at < 0) {
+        if (advanceReview(ctx)) showToast('남은 칸을 확인해 주세요', '이 제안사의 의심 칸을 하나씩 확인해야 합니다.');
+        else showToast('이 열은 목록에서 빠졌습니다', '다음 항목으로 넘어갑니다.');
+        return;
+      }
+      reviewIndex = at;
+      ctx.view.signature = reviewSignature(ctx.item.evaluatorId, ctx.s);
+      if (repaint) { ctx.view.token = 0; renderReview(); return; }
+      refreshReviewInfo();
+      refreshReviewActions(ctx.view.token);
+      updateReviewButtons();
+    }
+
+    function reviewColumnChange(token, row) {
+      const ctx = boundReview(token);
+      if (!ctx || ctx.item.key) return;
+      const value = readReviewInput(document.querySelector(`#reviewBody [data-review-row="${row}"]`));
+      if (value === null) { warnBadReviewInput(); return; }
+      if (!applyReviewValue(ctx.s, ctx.view.keys[row], value)) return;
+      recordHumanInput(ctx.s, true);
+      afterColumnEdit(ctx, false);
+    }
+
+    // 열 전체 확인. 확인할 수 없으면 성공이라고 알리지 않는다.
+    function confirmReviewItem(token) {
+      if (reviewTooSoon()) return;
+      const ctx = boundReview(token);
+      if (!ctx || ctx.item.key) return;
+      const { s, view } = ctx;
+      const entries = [...document.querySelectorAll('#reviewBody [data-review-row]')].map(input => [view.keys[input.dataset.reviewRow], readReviewInput(input)]);
+      if (entries.some(([, v]) => v === null)) { warnBadReviewInput(); return; }
+      let changed = false;
+      entries.forEach(([k, v]) => { changed = applyReviewValue(s, k, v) || changed; });
+      if (!SSJudge.resolveReviewItem(s, AppState.settings.criteria, null)) {
+        if (changed) { recordHumanInput(s, true); afterColumnEdit(ctx, true); }
+        showToast('확인할 수 없습니다', '빈칸이나 배점 초과를 먼저 수정해 주세요.');
+        return;
+      }
+      s.logs = [...(s.logs || []), CONFIRMED_LOG];
+      const st = recordHumanInput(s, changed);
+      if (advanceReview(ctx)) showToast('원본 확인을 기록했지만 문제가 남아 있습니다', `${st.statusLabel} — 점수를 정정하거나 예외 승인해 주세요.`, 6000);
+    }
+
+    function clearReviewGrade(token, row) {
+      const ctx = boundReview(token);
+      if (!ctx) return;
+      const { s, view, item } = ctx, key = view.keys[row];
+      if (!s.grades || !s.grades[key]) return;
+      delete s.grades[key];
+      s.exception = null;
+      s.edited = true;
+      recordHumanInput(s, false);
+      if (SSJudge.buildReviewQueue(judgeState()).some(q => sameReviewItem(q, item))) { view.token = 0; renderReview(); }
+      else advanceReview(ctx);
+    }
+
+    function approveReviewException(token) {
+      if (reviewTooSoon() || !boundReview(token)) return;
+      const reason = prompt('예외 승인 사유를 입력하세요. PDF와 엑셀에 남습니다.');
+      if (reason === null) return;
+      const ctx = boundReview(token);
+      if (!ctx) return;
+      if (!SSJudge.approveException(ctx.s, AppState.settings.criteria, reason)) {
+        showToast('승인할 수 없습니다', reason.trim() ? '원본 확인을 마친 합계·등급 불일치 열만 승인할 수 있습니다.' : '사유를 입력해야 합니다.');
+        return;
+      }
+      ctx.s.logs = [...(ctx.s.logs || []), `📝 예외 승인: ${ctx.s.exception.reason}`];
+      recordHumanInput(ctx.s, false);
+      if (!advanceReview(ctx)) showToast('예외 승인을 기록했습니다', ctx.s.exception.reason);
+    }
+
+    // ---- Name check: every name-field photo on one screen ----
+    // 화면에 보인 사진과 성명 상태
+    const nameSignature = ev => JSON.stringify([ev.capturedAt || null, ev.fileHash || '', ev.realName || '', !!ev.nameConfirmed, ev.nameRev || 0]);
+
+    function openNameReview() {
+      showReviewModal('names');
+      return renderNameReview();
+    }
+
+    async function renderNameReview() {
+      if (reviewMode !== 'names') return;
+      const seq = ++reviewSeq;
+      const records = new Map();
+      let list = nameTargets();
+      while (list.some(e => !records.has(e.id))) {
+        await Promise.all(list.filter(e => !records.has(e.id)).map(async e => records.set(e.id, await getImageFromDB(e.id))));
+        if (seq !== reviewSeq || reviewMode !== 'names' || !reviewOpen()) return;
+        list = nameTargets();
+      }
+      // 다른 줄에 입력해 두고 아직 확인하지 않은 글자는 그 위원의 내용이 그대로일 때만 남긴다.
+      const drafts = new Map();
+      if (nameView) nameView.rows.forEach((row, i) => {
+        const input = document.querySelector(`#reviewBody [data-name-row="${i}"]`);
+        if (input && input.value !== row.shown) drafts.set(row.evaluatorId, { signature: row.signature, value: input.value });
+      });
+      const token = ++reviewToken;
+      nameView = { token, rows: list.map(ev => ({ evaluatorId: ev.id, signature: nameSignature(ev), shown: ev.realName || '' })) };
+      const left = list.filter(ev => !nameIsConfirmed(ev));
+      document.getElementById('reviewTitle').textContent = `평가위원 성명 확인 (${list.length - left.length}/${list.length}명 확인)`;
+      const summary = !list.length ? '<p class="text-xs text-slate-400">등록된 평가표가 없습니다.</p>'
+        : left.length ? `<p class="text-xs font-bold text-amber-300">미확인 ${left.length}명: ${esc(left.map(e => `평가위원 ${e.code}`).join(', '))}</p>`
+          : '<p class="text-xs font-bold text-emerald-300">모든 성명을 확인했습니다.</p>';
+      document.getElementById('reviewBody').innerHTML = summary + list.map((ev, i) => {
+        const done = nameIsConfirmed(ev), rec = records.get(ev.id);
+        const kept = drafts.get(ev.id);
+        const value = kept && kept.signature === nameView.rows[i].signature ? kept.value : ev.realName || '';
+        return `<div class="p-3 rounded-xl border ${done ? 'border-emerald-500/40 bg-emerald-950/20' : 'border-amber-500/60 bg-slate-950'} space-y-2 min-w-0">
+          <div class="text-xs font-bold text-slate-200">평가위원 ${esc(ev.code)} · ${done ? '<span class="text-emerald-300">확인됨</span>' : '<span class="text-amber-300">미확인</span>'}</div>
+          ${rec && rec.nameCrop ? `<img src="${esc(rec.nameCrop)}" alt="성명란" class="w-full max-h-24 object-contain bg-white rounded-lg" />` : '<div class="text-[11px] text-amber-300">성명란 사진이 없습니다. 원본을 확인해 주세요.</div>'}
+          <div class="flex gap-2">
+            <input type="text" data-name-row="${i}" value="${esc(value)}" aria-label="평가위원 ${esc(ev.code)} 성명" placeholder="성명" autocomplete="off" class="flex-1 min-w-0 bg-slate-900 border border-slate-600 rounded-lg px-2 py-2 text-sm text-white font-bold" onkeydown="nameEnter(event, ${token}, ${i})" />
+            <button type="button" onclick="viewNamePhoto(${token}, ${i})" class="px-3 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold whitespace-nowrap">원본</button>
+            <button type="button" onclick="confirmName(${token}, ${i})" data-name-confirm="${i}" class="px-3 rounded-lg bg-amber-500 text-slate-950 text-xs font-black whitespace-nowrap">확인</button>
+          </div>
+        </div>`;
+      }).join('');
+      updateReviewButtons();
+    }
+
+    function boundNameRow(token, i) {
+      return reviewMode === 'names' && nameView && nameView.token === token ? nameView.rows[i] : null;
+    }
+    function viewNamePhoto(token, i) {
+      const row = boundNameRow(token, i);
+      if (row) viewEvaluatorSheetPhoto(row.evaluatorId);
+    }
+    function nameEnter(event, token, i) {
+      if (event.key !== 'Enter' || event.repeat || event.isComposing) return;
+      event.preventDefault();
+      confirmName(token, i);
+    }
+    // 성명은 한 명씩 사람이 확인한다.
+    function confirmName(token, i) {
+      const row = boundNameRow(token, i);
+      if (!row) return;
+      const ev = AppState.evaluators.find(e => e.id === row.evaluatorId);
+      if (!ev || !ev.hasImage || ev.excluded || nameSignature(ev) !== row.signature) {
+        nameView.token = 0;
+        showToast('성명 정보가 바뀌었습니다', REVIEW_CHANGED_MSG, 6000);
+        renderNameReview();
+        return;
+      }
+      const input = document.querySelector(`#reviewBody [data-name-row="${i}"]`);
+      const name = input.value.trim();
+      if (!name) { showToast('성명이 필요합니다', '성명란을 보고 입력해 주세요.'); return; }
+      setHumanName(ev, name);
+      releaseHandTypedSheets();
+      saveAppState();
+      // 다시 그리기 전에 같은 줄을 또 눌러도 '바뀌었다'고 알리지 않고, 이 줄은 저장한 이름으로 그린다.
+      row.signature = nameSignature(ev);
+      row.shown = input.value;
+      updateReviewButtons();
+      renderNameReview();
+    }
+
+    // =======================================================================
     // 12. STEP 3 CONTROLLER (MULTI-VENDOR SCORES & 3-STAGE INSPECTION)
     // =======================================================================
 
@@ -4367,15 +4862,23 @@ rubric이 없으면 null로 두세요.`;
       if (critId) { delete s.unreviewed[critId]; delete s.flags[critId]; }
     }
 
-    function afterManualChange(s) {
+    // Every human change or confirmation (any screen) is recorded here, so a running batch or retry never overwrites it.
+    function recordHumanInput(s, valuesChanged) {
       const st = refreshScoreStatus(s);
       s.passStage = st.isValid ? '수동' : 0;
-      s.stages = [];                       // a stage log describing the old machine reading no longer applies
+      if (valuesChanged) {
+        s.stages = [];                     // a stage log describing the old machine reading no longer applies
+        delete s.aiSuggestions;            // advice about the old values must not outlive a human edit
+        delete s.sumSuggestions;
+      }
       s.humanRev = (s.humanRev || 0) + 1;
-      delete s.aiSuggestions;              // advice about the old values must not outlive a human edit
-      delete s.sumSuggestions;
       releaseHandTypedSheets();
       saveAppState();
+      return st;
+    }
+
+    function afterManualChange(s) {
+      recordHumanInput(s, true);
       renderStep3();
     }
 
@@ -4414,6 +4917,7 @@ rubric이 없으면 null로 두세요.`;
         renderStep3VendorTabs();
         renderVendorInspectionDetails();
       });
+      updateReviewButtons();
     }
 
     function renderMultiVendorInputTable() {
@@ -5046,16 +5550,10 @@ rubric이 없으면 null로 두세요.`;
     function confirmCurrentVendor() {
       ensureActiveSelection();
       const s = ensureScoreSlot(AppState.activeEvaluatorId, AppState.activeVendorId);
-      s.confirmed = true;
-      s.confirmedAt = Date.now();
-      s.humanRev = (s.humanRev || 0) + 1;
-      s.unreviewed = {};
-      s.flags = {};
-      s.logs = [...(s.logs || []), '✅ 사람이 원본과 대조하여 확인함'];
-      const st = refreshScoreStatus(s);
-      s.passStage = st.isValid ? '수동' : 0;
-      releaseHandTypedSheets();
-      saveAppState();
+      if (!SSJudge.canConfirmColumn(s, AppState.settings.criteria)) { showToast('확인할 수 없습니다', '빈칸이나 배점 초과를 먼저 수정해 주세요.'); return; }
+      SSJudge.confirmColumn(s);
+      s.logs = [...(s.logs || []), CONFIRMED_LOG];
+      const st = recordHumanInput(s, false);
       renderStep3();
       showToast(st.isValid ? '확인 완료' : '확인했지만 아직 오류가 남아 있습니다', st.isValid ? `${s.calculatedSum}점으로 확정되었습니다.` : st.statusLabel);
     }
