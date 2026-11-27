@@ -50,3 +50,74 @@ test('빈 칸만 배정하고 제외·사용 중 칸은 건너뛴다', () => {
   const evs = [{ id: 'a', hasImage: true }, { id: 'b' }, { id: 'c', excluded: {} }, { id: 'd' }, { id: 'e' }];
   assert.deepEqual(B.freeSlots(evs, ev => ev.id === 'd'), ['b', 'e']);
 });
+
+const err = (kind, extra = {}) => Object.assign(new Error(kind), { kind }, extra);
+function harness(script) {                    // script[id] = 차례로 돌려줄 결과 목록
+  const log = { active: 0, max: 0, waits: [], states: [], late: 0, lateMax: 0 };
+  return {
+    log,
+    process: async id => {
+      log.active++; log.max = Math.max(log.max, log.active);
+      // 대기 전에 보낸 요청은 겹칠 수 있으므로, 대기 후에 시작한 요청끼리만 센다.
+      const late = log.waits.length > 0;
+      if (late) log.lateMax = Math.max(log.lateMax, ++log.late);
+      await new Promise(r => setImmediate(r));
+      log.active--;
+      if (late) log.late--;
+      const next = (script[id] || []).shift();
+      if (next instanceof Error) throw next;
+      return { state: next || 'pass' };
+    },
+    wait: async ms => { log.waits.push(ms); },
+    onState: (id, s) => log.states.push(`${id}:${s}`)
+  };
+}
+
+test('2장씩 동시 처리하고 한 장 실패해도 계속', async () => {
+  const h = harness({ b: [err('format')] });
+  const r = await B.runBatch({ ids: ['a', 'b', 'c', 'd'], ...h });
+  assert.equal(h.log.max, 2);
+  assert.deepEqual(r.failed, ['b']);
+  assert.deepEqual([...r.done].sort(), ['a', 'c', 'd']);
+  assert.equal(r.stopped, null);
+});
+
+test('사용 한도: 기다린 뒤 1장씩 다시 처리', async () => {
+  const h = harness({ a: [err('quota', { retrySec: 7 })] });
+  const r = await B.runBatch({ ids: ['a', 'b', 'c', 'd'], ...h });
+  assert.equal(h.log.waits[0], 7000);
+  assert.equal(r.done.length, 4);
+  assert.equal(r.remaining.length, 0);
+});
+
+test('대기 후에는 동시에 1장만', async () => {
+  const h = harness({ a: [err('quota')], b: [err('quota')] });
+  await B.runBatch({ ids: ['a', 'b', 'c', 'd', 'e'], ...h });
+  assert.equal(h.log.waits[0], 60000);
+  assert.equal(h.log.lateMax, 1);
+});
+
+test('한도 오류가 계속되면 멈추고 남은 장을 보존', async () => {
+  const h = harness({ a: Array.from({ length: 9 }, () => err('quota')) });
+  const r = await B.runBatch({ ids: ['a', 'b'], concurrency: 1, ...h });
+  assert.equal(r.stopped.kind, 'quota');
+  assert.deepEqual(r.remaining, ['a', 'b']);
+  assert.equal(h.log.waits.length, 2);
+});
+
+test('키·네트워크 오류와 무료 한도 0 은 바로 중단', async () => {
+  for (const e of [err('key'), err('network'), err('permission'), err('quota', { noFreeQuota: true })]) {
+    const h = harness({ a: [e] });
+    const r = await B.runBatch({ ids: ['a', 'b', 'c'], concurrency: 1, ...h });
+    assert.ok(r.stopped);
+    assert.deepEqual(r.remaining, ['a', 'b', 'c']);
+    assert.equal(h.log.waits.length, 0);
+    assert.ok(h.log.states.includes('a:queued'));
+  }
+});
+
+test('남은 장만 이어서 처리', async () => {
+  const first = await B.runBatch({ ids: ['a', 'b'], concurrency: 1, ...harness({ b: [err('network')] }) });
+  const again = await B.runBatch({ ids: first.remaining, ...harness({}) });
+  assert.deepEqual(again.done, ['b']);
+});
