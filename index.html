@@ -393,6 +393,7 @@
           </label>
           <span class="text-[10px] sm:text-[11px] text-rose-400 font-bold">미등록 슬롯은 붉은색으로 표시됩니다</span>
         </div>
+        <div id="batchStatusBar" class="hidden"></div>
         <div id="evaluatorSlotGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 lg:grid-cols-8 gap-2">
           <!-- Dynamic Evaluator Slots -->
         </div>
@@ -437,6 +438,12 @@
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="4"/></svg>
                 <span class="whitespace-nowrap">스마트폰 후면 카메라 촬영</span>
                 <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleImageUpload(event)" />
+              </label>
+
+              <!-- Batch Registration Button (multiple files, no camera capture) -->
+              <label class="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer active:scale-95 transition">
+                <span class="whitespace-nowrap">🗂️ 여러 장 한 번에 등록</span>
+                <input type="file" accept="image/*" multiple class="hidden" onchange="openBatchPicker(event.target.files); event.target.value = '';" />
               </label>
 
               <!-- Gallery File Upload Button -->
@@ -878,6 +885,19 @@
             저장 및 적용
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch registration: confirm order and slot assignment. z-[45] keeps the AI key dialog (z-50) above it. -->
+  <div id="batchModal" class="fixed inset-0 z-[45] flex items-center justify-center p-3 bg-slate-950/80 hidden">
+    <div class="w-full max-w-xl max-h-[92vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h3 class="text-sm font-bold text-white">사진 순서와 위원 배정 확인</h3>
+      <p id="batchModalNotice" class="text-xs text-amber-300 break-words"></p>
+      <div id="batchModalList" class="flex-1 min-h-0 overflow-y-auto space-y-2"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="closeBatchModal()" id="btnBatchCancel" class="py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold disabled:opacity-40">취소</button>
+        <button onclick="startBatch()" id="btnBatchStart" class="py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black disabled:opacity-40">판독 시작</button>
       </div>
     </div>
   </div>
@@ -1409,6 +1429,7 @@
         return new Promise((resolve) => {
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
         });
       } catch (err) {
         console.warn('IndexedDB save failed, falling back:', err);
@@ -1529,6 +1550,8 @@
         }
 
         AppState.evaluators.forEach(ev => AppState.settings.vendors.forEach(v => ensureScoreSlot(ev.id, v.id)));
+        AppState.evaluators.forEach(ev => { if (ev.batch && ev.batch.state === 'reading') ev.batch.state = 'queued'; });
+        releaseHandTypedSheets();
         ensureActiveSelection();
         return restored;
       } catch (e) {
@@ -2902,6 +2925,7 @@ JSON 형식:
     }
 
     async function loadSampleCriteriaPresetOnly() {
+      if (guardBatchRunning()) return;
       showToast('샘플 점수표 양식 등록 중...', '5개 평가항목 및 배점(100점 만점)을 셋팅합니다.');
 
       // 1. Only apply project environment settings & criteria (NO EVALUATORS AUTO-FILLED!)
@@ -3096,6 +3120,7 @@ ${vendorsPrompt}
     // 9. SYNTHETIC REALISTIC TEST SHEET GENERATOR (Zero-Delay Local Testing)
     // =======================================================================
     async function resetActiveEvaluatorSlot() {
+      if (guardBatchRunning()) return;
       const activeEv = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       if (!activeEv) return;
 
@@ -3294,6 +3319,7 @@ ${vendorsPrompt}
 
     // Template photo -> criteria + max scores (+ 수/우 rubric). Never falls back to the built-in sample form.
     async function analyzeEvaluationTemplateImage(base64) {
+      if (guardBatchRunning()) return;
       showToast('평가표 양식 분석 중...', '평가항목과 배점 한도를 읽는 중입니다.');
       let work;
       try {
@@ -3391,6 +3417,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function applyParsedCriteria(criteriaList, projectName = '', engineLabel = '') {
+      if (guardBatchRunning()) return true;
       if (!Array.isArray(criteriaList) || criteriaList.length < 2) return false;
       const stamp = Date.now();
       const cleanList = criteriaList.map((c, i) => {
@@ -3438,6 +3465,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function setEvaluatorCount(count, updateState = true) {
+      if (updateState && guardBatchRunning()) { setEvaluatorCount(AppState.evaluators.length, false); return; }
       count = parseInt(count, 10);
       if (isNaN(count)) count = AppState.evaluators.length || 7;
       count = Math.min(EVALUATOR_MAX, Math.max(EVALUATOR_MIN, count));
@@ -3509,6 +3537,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function addVendorRow() {
+      if (guardBatchRunning()) return;
       const idx = AppState.settings.vendors.length;
       const used = new Set(AppState.settings.vendors.map(v => v.code));
       let code = '';
@@ -3528,6 +3557,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function updateVendorName(id, newName) {
+      if (guardBatchRunning()) { renderVendorList(); return; }
       const v = AppState.settings.vendors.find(item => item.id === id);
       if (v) {
         v.name = newName.trim() || v.name;
@@ -3542,6 +3572,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function deleteVendorRow(id) {
+      if (guardBatchRunning()) return;
       if (AppState.settings.vendors.length <= 2) return;
       const v = AppState.settings.vendors.find(x => x.id === id);
       const has = AppState.evaluators.some(ev => slotHasData(AppState.scores[ev.id]?.[id]));
@@ -3577,6 +3608,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function addCriteriaRow() {
+      if (guardBatchRunning()) return;
       const idx = AppState.settings.criteria.length + 1;
       AppState.settings.criteria.push({
         id: `crit-${Date.now()}`,
@@ -3589,6 +3621,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function updateCriteriaName(id, name) {
+      if (guardBatchRunning()) { renderCriteriaList(); return; }
       const c = AppState.settings.criteria.find(item => item.id === id);
       if (c) {
         c.name = name.trim() || c.name;
@@ -3597,6 +3630,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function updateCriteriaMax(id, maxVal) {
+      if (guardBatchRunning()) { renderCriteriaList(); return; }
       const c = AppState.settings.criteria.find(item => item.id === id);
       if (c) {
         const v = parseFloat(String(maxVal ?? '').trim().replace(',', '.'));
@@ -3608,6 +3642,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function deleteCriteriaRow(id) {
+      if (guardBatchRunning()) return;
       if (AppState.settings.criteria.length <= 2) return;
       const c = AppState.settings.criteria.find(x => x.id === id);
       const has = AppState.evaluators.some(ev => Object.values(AppState.scores[ev.id] || {}).some(s => slotHasData(s, id)));
@@ -3633,6 +3668,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function saveSettingsAndProceed() {
+      if (guardBatchRunning()) return;
       AppState.settings.projectName = document.getElementById('settingProjectName').value.trim() || DEFAULT_SETTINGS.projectName;
       AppState.settings.maxScore = r4(parseFloat(document.getElementById('settingMaxScore').value) || 100);
       const dp = parseInt(document.getElementById('settingDecimalPlaces').value);
@@ -3682,12 +3718,13 @@ rubric이 없으면 null로 두세요.`;
             <span class="whitespace-nowrap">평가위원 ${esc(ev.code)}</span>
             ${isUnregistered ? '<span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>' : '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>'}
           </div>
-          <span class="text-[10px] font-bold truncate max-w-[80px] ${isUnregistered ? 'text-rose-300 font-extrabold' : 'text-slate-300'}">
-            ${ev.realName ? esc(ev.realName) : (isUnregistered ? '미등록' : '스캔완료')}
+          <span class="text-[10px] font-bold truncate max-w-full ${isUnregistered ? 'text-rose-300 font-extrabold' : 'text-slate-300'}">
+            ${ev.excluded ? '제외' : [batchSlotLabel(ev), ev.realName ? esc(ev.realName) : ''].filter(Boolean).join(' · ') || (isUnregistered ? '미등록' : '스캔완료')}
           </span>
         `;
         container.appendChild(btn);
       });
+      renderBatchStatus();
     }
 
     async function selectEvaluatorSlot(evaluatorId) {
@@ -3761,6 +3798,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     async function handleImageUpload(e) {
+      if (guardBatchRunning()) { e.target.value = ''; return; }
       const file = e.target.files?.[0];
       if (!file) return;
 
@@ -3774,6 +3812,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     async function generateSyntheticSheetForActiveSlot() {
+      if (guardBatchRunning()) return;
       const activeEv = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       if (!activeEv) return;
 
@@ -3834,6 +3873,7 @@ rubric이 없으면 null로 두세요.`;
      *   3) run the 3-stage inspection. Nothing is ever taken from file names or built-in answers.
      */
     async function processUploadedSheetImage(base64, file = null) {
+      if (guardBatchRunning()) return;
       const overlay = document.getElementById('ocrProcessingOverlay');
       const processText = document.getElementById('ocrProcessingText');
       const setProgress = (t) => { if (processText) processText.textContent = t; };
@@ -3842,6 +3882,7 @@ rubric이 없으면 null로 두세요.`;
       const activeEv = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       if (!activeEv) { overlay.classList.add('hidden'); return; }
 
+      singleRegistering = true;                         // 끝날 때까지 이 칸은 비어 보이므로 일괄 등록을 막는다
       try {
         const criteria = AppState.settings.criteria, vendors = AppState.settings.vendors;
 
@@ -3932,6 +3973,8 @@ rubric이 없으면 null로 두세요.`;
         console.error('processUploadedSheetImage error:', err);
         overlay.classList.add('hidden');
         showToast('이미지 처리 실패', err.message || '이미지를 처리할 수 없습니다.', 4500);
+      } finally {
+        singleRegistering = false;
       }
     }
 
@@ -3973,6 +4016,310 @@ rubric이 없으면 null로 두세요.`;
     }
 
     // =======================================================================
+    // 11b. BATCH REGISTRATION
+    // =======================================================================
+    let batchPhotos = [];            // { file, name, shotAt, hash, url, error }
+    let batchSortedBy = 'name';
+    let batchRunning = false;        // 사진 저장 중이거나 판독 중
+    let batchPicking = false;        // 고른 파일을 확인하는 중
+    let batchSaving = false;         // 시작 후 저장 중 (확인 화면을 바꿀 수 없다)
+    let singleRegistering = false;   // 한 장 등록 중
+    const batchInFlight = new Set(); // 지금 판독 중인 위원 id
+    const HAND_TYPED_BATCH_ERROR = '점수를 직접 입력해 자동 판독에서 제외했습니다. [다시 판독]하거나 나머지를 직접 입력한 뒤 확인해 주세요.';
+
+    function slotIsUsed(ev) {
+      return AppState.settings.vendors.some(v => { const s = AppState.scores[ev.id]?.[v.id]; return s && (s.source !== 'none' || s.edited); });
+    }
+    function guardBatchRunning() {
+      if (batchRunning) showToast('일괄 판독 중입니다', '판독이 끝난 뒤에 다시 시도해 주세요.');
+      return batchRunning;
+    }
+    // 일괄 판독을 새로 시작하는 동작은 한 장 등록 중에도 막는다.
+    function guardBatchStart() {
+      if (guardBatchRunning()) return true;
+      if (singleRegistering) showToast('평가표 한 장을 등록하는 중입니다', '등록이 끝난 뒤에 다시 시도해 주세요.');
+      return singleRegistering;
+    }
+    function requireBatchKey() {
+      if (hasGeminiKey()) return true;
+      openGeminiModal();
+      showToast('AI 키 필요', '일괄 판독에는 Gemini API Key가 필요합니다.', 5000);
+      return false;
+    }
+    function fileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function openBatchPicker(fileList) {
+      const files = [...(fileList || [])];
+      if (!files.length || batchPicking || guardBatchStart() || !requireBatchKey()) return;
+      batchPicking = true;
+      try {
+        showToast('사진 확인 중...', `${files.length}장을 확인합니다.`);
+        const photos = [];
+        for (const file of files) {
+          const p = { file, name: file.name, shotAt: null, hash: '', url: URL.createObjectURL(file), error: '' };
+          try {
+            const buffer = await file.arrayBuffer();                 // 촬영 시각과 해시는 canvas 변환 전 원본에서 읽는다
+            p.shotAt = SSBatch.readShotTime(buffer);
+            p.hash = SSBatch.hashBytes(new Uint8Array(buffer));
+            assertUsablePhoto(await loadImageElement(p.url));
+          } catch (e) {
+            p.error = `열 수 없는 사진입니다. JPG로 변환해 주세요. (${e.message})`;
+          }
+          photos.push(p);
+        }
+        const sorted = SSBatch.sortPhotos(photos);
+        batchPhotos = sorted.list;
+        batchSortedBy = sorted.by;
+        hideToast();
+        renderBatchModal();
+        document.getElementById('batchModal').classList.remove('hidden');
+      } finally {
+        batchPicking = false;
+      }
+    }
+
+    // 확인 화면의 배정과 시작을 막는 이유를 한 곳에서 계산한다.
+    function planBatch() {
+      const slots = SSBatch.freeSlots(AppState.evaluators, slotIsUsed);
+      const dups = SSBatch.markDuplicates(batchPhotos, AppState.evaluators.filter(e => e.hasImage).map(e => e.fileHash));
+      const short = Math.max(0, batchPhotos.length - slots.length);
+      const blocked = !batchPhotos.length || short > 0 || dups.some(Boolean) || batchPhotos.some(p => p.error);
+      return { slots, dups, short, blocked };
+    }
+
+    function renderBatchModal() {
+      const { slots, dups, short, blocked } = planBatch();
+      const problems = [];
+      const broken = batchPhotos.filter(p => p.error).map(p => p.name);
+      if (broken.length) problems.push(`열 수 없는 파일: ${broken.join(', ')} — JPG로 변환한 뒤 다시 선택하거나 목록에서 빼 주세요.`);
+      if (batchSortedBy === 'name') problems.push('촬영 시각이 없는 사진이 있어 파일명 순서로 정렬했습니다. 촬영 순서를 확인하세요.');
+      if (short) problems.push(`빈 칸이 ${slots.length}개라 ${short}장이 남습니다. 사진을 빼거나 Step 1에서 위원 수를 늘리세요.`);
+      document.getElementById('batchModalNotice').textContent = problems.join(' ');
+      document.getElementById('batchModalList').innerHTML = batchPhotos.map((p, i) => {
+        const ev = AppState.evaluators.find(e => e.id === slots[i]);
+        const warn = p.error || (dups[i] === 'registered' ? '이미 등록한 파일입니다. 빼 주세요.' : dups[i] === 'selected' ? '같은 파일을 두 번 선택했습니다. 빼 주세요.' : '');
+        return `<div class="flex items-center gap-2 p-2 rounded-xl border ${warn || !ev ? 'border-rose-500 bg-rose-950/40' : 'border-slate-700 bg-slate-950'}">
+          <img src="${p.url}" alt="" class="w-16 h-16 object-cover rounded-lg flex-shrink-0" />
+          <div class="flex-1 min-w-0 text-[11px] text-slate-300">
+            <div class="font-black text-white">${ev ? `평가위원 ${esc(ev.code)}` : '배정할 칸 없음'}</div>
+            <div class="truncate">${esc(p.name)}</div>
+            <div class="text-slate-500">${p.shotAt ? esc(p.shotAt.slice(0, 19)) : '촬영 시각 없음'}</div>
+            ${warn ? `<div class="text-rose-300 font-bold break-words">${esc(warn)}</div>` : ''}
+          </div>
+          <button onclick="moveBatchPhoto(${i}, -1)" class="px-2 py-1 rounded bg-slate-800 text-white" aria-label="위로">▲</button>
+          <button onclick="moveBatchPhoto(${i}, 1)" class="px-2 py-1 rounded bg-slate-800 text-white" aria-label="아래로">▼</button>
+          <button onclick="removeBatchPhoto(${i})" class="px-2 py-1 rounded bg-rose-900 text-white" aria-label="제외">✕</button>
+        </div>`;
+      }).join('');
+      document.getElementById('btnBatchStart').disabled = blocked;
+      document.getElementById('btnBatchCancel').disabled = false;
+    }
+
+    function moveBatchPhoto(i, d) {
+      const j = i + d;
+      if (batchSaving || j < 0 || j >= batchPhotos.length) return;
+      [batchPhotos[i], batchPhotos[j]] = [batchPhotos[j], batchPhotos[i]];
+      renderBatchModal();
+    }
+    function removeBatchPhoto(i) {
+      if (batchSaving) return;
+      URL.revokeObjectURL(batchPhotos[i].url);
+      batchPhotos.splice(i, 1);
+      renderBatchModal();
+    }
+    function closeBatchModal() {
+      if (batchSaving) return;
+      batchPhotos.forEach(p => URL.revokeObjectURL(p.url));
+      batchPhotos = [];
+      document.getElementById('batchModal').classList.add('hidden');
+    }
+
+    // 모든 사진을 배정 칸과 함께 IndexedDB 에 먼저 저장한 뒤 판독한다.
+    async function startBatch() {
+      if (batchSaving || guardBatchStart() || !requireBatchKey()) return;
+      const { slots, blocked } = planBatch();
+      if (blocked) return;
+      const picked = [...batchPhotos];
+      document.getElementById('btnBatchStart').disabled = true;
+      document.getElementById('btnBatchCancel').disabled = true;
+      batchRunning = true;
+      batchSaving = true;
+      const ids = [];
+      let saveError = '';
+      try {
+        for (let i = 0; i < picked.length; i++) {
+          document.getElementById('batchModalNotice').textContent = `사진 저장 중... ${i + 1}/${picked.length}`;
+          const ev = AppState.evaluators.find(e => e.id === slots[i]);
+          const prep = await prepareSheetPhoto(await fileToDataUrl(picked[i].file));
+          if (!await saveImageToDB(ev.id, prep.fullJpeg, prep.nameCanvas.toDataURL('image/png'), prep.cellCrops))
+            throw new Error('기기에 사진을 저장하지 못했습니다. 저장 공간을 확인해 주세요.');
+          resetEvaluatorMeta(ev);
+          Object.assign(ev, { hasImage: true, capturedAt: new Date().toISOString(), realName: '', affiliation: '', position: '', mappedName: `평가위원 ${ev.code}`, fileHash: picked[i].hash,
+            batch: { state: 'queued', error: '', shotAt: picked[i].shotAt, gridOk: prep.loc.ok } });
+          delete cropCache[ev.id];
+          AppState.scores[ev.id] = {};
+          AppState.settings.vendors.forEach(v => ensureScoreSlot(ev.id, v.id));
+          saveAppState();
+          ids.push(ev.id);
+        }
+      } catch (e) {
+        saveError = `${ids.length}장만 저장했습니다. ${e.message}`;
+        showToast('사진 저장 실패', saveError, 8000);
+      }
+      batchRunning = false;
+      batchSaving = false;
+      closeBatchModal();
+      renderEvaluatorSlotGrid();
+      if (!ids.length) return;
+      const reading = resumeBatch(ids);              // 여기서 바로 batchRunning 이 다시 켜진다
+      if (AppState.currentStep === 2) loadActiveSlotData();
+      await reading;
+      if (saveError) showToast('사진 저장 실패', saveError, 10000);
+    }
+
+    // 사람이 이미 손댄 칸은 다시 판독해 덮어쓰지 않는다.
+    function pendingBatchIds() {
+      return AppState.evaluators.filter(ev => !ev.excluded && ev.batch && (ev.batch.state === 'queued' || ev.batch.state === 'reading') && !hasHumanInput(ev)).map(ev => ev.id);
+    }
+    function hasHumanInput(ev) {
+      return AppState.settings.vendors.some(v => { const s = AppState.scores[ev.id]?.[v.id]; return s && (s.edited || s.confirmed); });
+    }
+    // 손으로 입력한 대기 시트는 자동 판독 대상이 아니므로 '실패'로 옮겨 [다시 판독]·[직접 입력]을 제공한다.
+    // 지금 판독 중인 시트는 판독이 끝날 때 정리한다.
+    function releaseHandTypedSheets() {
+      AppState.evaluators.forEach(ev => {
+        const state = ev.batch && ev.batch.state;
+        if ((state !== 'queued' && state !== 'reading') || batchInFlight.has(ev.id) || !hasHumanInput(ev)) return;
+        ev.batch.state = 'failed';
+        ev.batch.error = HAND_TYPED_BATCH_ERROR;
+      });
+    }
+    // 실패한 시트라도 모든 열을 사람이 확인했으면 더 알리지 않는다.
+    function batchNeedsRetry(ev) {
+      return !ev.excluded && !!ev.batch && ev.batch.state === 'failed' &&
+        !AppState.settings.vendors.every(v => AppState.scores[ev.id]?.[v.id]?.confirmed);
+    }
+    function repeatedSheetNames() {
+      const names = AppState.evaluators.filter(e => e.hasImage && !e.excluded).map(e => (e.realName || '').trim()).filter(Boolean);
+      return [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+    }
+
+    async function processBatchSheet(evId) {
+      const ev = AppState.evaluators.find(e => e.id === evId);
+      if (ev && hasHumanInput(ev)) throw new Error(HAND_TYPED_BATCH_ERROR);
+      const record = await getImageFromDB(evId);
+      if (!ev || !record || !record.fullImage) throw Object.assign(new Error('저장된 사진이 없습니다. 다시 등록해 주세요.'), { kind: 'request' });
+      const judged = await readSheetWithAi(record.fullImage);
+      if (hasHumanInput(ev)) throw new Error(HAND_TYPED_BATCH_ERROR);   // 판독 중 직접 입력한 값을 보존
+      const typedName = ev.nameConfirmed ? { realName: ev.realName, mappedName: ev.mappedName, nameConfirmed: true } : null;
+      const state = applyJudgedSheet(ev, judged);
+      if (typedName) Object.assign(ev, typedName);            // 기다리는 동안 직접 입력한 성명을 보존
+      ev.engine = 'gemini';
+      if (!ev.batch.gridOk) {
+        try {
+          const img = await loadImageElement(record.fullImage);
+          const crops = makeAiCellCrops(imageToWorkCanvas(img, 2200), judged.parsed);
+          await saveImageToDB(evId, record.fullImage, record.nameCrop, crops);
+          cropCache[evId] = crops;
+        } catch (e) { console.warn('AI cell crops failed:', e); }
+      }
+      return { state };
+    }
+
+    async function resumeBatch(ids) {
+      if (guardBatchStart()) return;
+      releaseHandTypedSheets();
+      const targets = ids || pendingBatchIds();
+      if (!targets.length) { renderEvaluatorSlotGrid(); return; }
+      if (!requireBatchKey()) return;
+      batchRunning = true;
+      renderBatchStatus('');
+      let result;
+      try {
+        result = await SSBatch.runBatch({
+          ids: targets,
+          process: processBatchSheet,
+          wait: async ms => {
+            renderBatchStatus(`사용 한도에 걸려 ${Math.ceil(ms / 1000)}초 기다립니다. 이후 1장씩 처리합니다.`);
+            await sleepMs(ms);
+            renderBatchStatus('사용 한도 대기 후 1장씩 처리합니다.');
+          },
+          onState: (id, state, message) => {
+            if (state === 'reading') batchInFlight.add(id); else batchInFlight.delete(id);
+            const ev = AppState.evaluators.find(e => e.id === id);
+            if (!ev || !ev.batch) return;
+            ev.batch.state = state;
+            ev.batch.error = state === 'failed' ? message : '';
+            releaseHandTypedSheets();
+            saveAppState();
+            renderEvaluatorSlotGrid();
+            if (AppState.currentStep === 3) renderStep3();
+          }
+        });
+      } finally {
+        batchInFlight.clear();
+        batchRunning = false;
+        releaseHandTypedSheets();
+        saveAppState();
+      }
+      if (AppState.currentStep === 2) await renderStep2();
+      else if (AppState.currentStep === 3) renderStep3();
+      renderBatchStatus(result.stopped ? `판독을 멈췄습니다: ${result.stopped.message}` : '');
+      const repeated = repeatedSheetNames();
+      const counts = `완료 ${result.done.length}장 · 실패 ${result.failed.length}장 · 남음 ${result.remaining.length}장`;
+      if (result.stopped) showToast('⚠️ 일괄 판독 중단', `${result.stopped.message} (${counts})`, 10000);
+      else if (repeated.length) showToast('⚠️ 성명 중복', `${repeated.join(', ')} — 같은 점수표를 두 번 촬영했는지 확인하세요.`, 10000);
+      else showToast('일괄 판독 완료', counts, 7000);
+    }
+
+    async function retryBatchSlot(evId) {
+      const ev = AppState.evaluators.find(e => e.id === evId);
+      if (!ev || !ev.batch || guardBatchStart() || !requireBatchKey()) return;   // 키가 없으면 입력값을 지우지 않는다
+      if (hasHumanInput(ev) && !confirm('직접 입력한 점수가 다시 판독한 값으로 바뀝니다. 계속할까요?')) return;
+      AppState.settings.vendors.forEach(v => { AppState.scores[evId][v.id] = newScoreRecord(); });
+      ev.batch.state = 'queued';
+      ev.batch.error = '';
+      saveAppState();
+      await resumeBatch([evId]);
+    }
+
+    function renderBatchStatus(message) {
+      const bar = document.getElementById('batchStatusBar');
+      if (!bar) return;
+      if (message !== undefined) bar.dataset.message = message;
+      const pending = batchRunning ? [] : pendingBatchIds();
+      const failed = AppState.evaluators.filter(batchNeedsRetry);
+      const active = batchRunning || pending.length > 0 || failed.length > 0;
+      if (!active) bar.dataset.message = '';                // 남은 일이 없으면 지난 안내를 지운다
+      const note = bar.dataset.message || '';
+      const repeated = repeatedSheetNames();
+      const show = active || repeated.length > 0;
+      bar.className = show ? 'p-3 rounded-xl border border-indigo-500/40 bg-indigo-950/40 text-xs text-indigo-100 space-y-2 [overflow-wrap:anywhere]' : 'hidden';
+      bar.innerHTML = !show ? '' : `
+        ${active ? `<div class="font-bold">${batchRunning ? '일괄 판독 중...' : pending.length ? `판독하지 않은 사진 ${pending.length}장` : '일괄 판독 결과'} ${esc(note)}</div>` : ''}
+        ${pending.length ? '<button onclick="resumeBatch()" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-black">이어서 판독</button>' : ''}
+        ${failed.map(e => `<div class="flex items-center gap-2"><span class="flex-1 min-w-0">평가위원 ${esc(e.code)} 실패: ${esc(e.batch.error)}</span>
+          <button onclick="retryBatchSlot('${esc(e.id)}')" ${batchRunning ? 'disabled' : ''} class="px-2 py-1 rounded bg-slate-800 font-bold whitespace-nowrap disabled:opacity-40">다시 판독</button>
+          <button onclick="AppState.activeEvaluatorId='${esc(e.id)}'; goToStep(3)" class="px-2 py-1 rounded bg-slate-800 font-bold whitespace-nowrap">직접 입력</button></div>`).join('')}
+        ${repeated.length ? `<div class="font-bold text-amber-300">⚠️ 성명 중복: ${esc(repeated.join(', '))} — 같은 점수표를 두 번 촬영했는지 확인하세요.</div>` : ''}`;
+    }
+
+    function batchSlotLabel(ev) {
+      if (!ev.batch) return '';
+      if (ev.batch.state === 'queued') return '대기';
+      if (ev.batch.state === 'reading') return '판독 중';
+      if (batchNeedsRetry(ev)) return '실패';
+      return AppState.settings.vendors.every(v => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], AppState.settings.criteria).isValid) ? '통과' : '확인 필요';
+    }
+
+    // =======================================================================
     // 12. STEP 3 CONTROLLER (MULTI-VENDOR SCORES & 3-STAGE INSPECTION)
     // =======================================================================
 
@@ -4001,6 +4348,7 @@ rubric이 없으면 null로 두세요.`;
       s.stages = [];                       // a stage log describing the old machine reading no longer applies
       delete s.aiSuggestions;              // advice about the old values must not outlive a human edit
       delete s.sumSuggestions;
+      releaseHandTypedSheets();
       saveAppState();
       renderStep3();
     }
@@ -4679,6 +5027,7 @@ rubric이 없으면 null로 두세요.`;
       s.logs = [...(s.logs || []), '✅ 사람이 원본과 대조하여 확인함'];
       const st = refreshScoreStatus(s);
       s.passStage = st.isValid ? '수동' : 0;
+      releaseHandTypedSheets();
       saveAppState();
       renderStep3();
       showToast(st.isValid ? '확인 완료' : '확인했지만 아직 오류가 남아 있습니다', st.isValid ? `${s.calculatedSum}점으로 확정되었습니다.` : st.statusLabel);
@@ -5718,6 +6067,7 @@ rubric이 없으면 null로 두세요.`;
     }
 
     function openResetModal() {
+      if (guardBatchRunning()) return;
       document.getElementById('resetConfirmCheckbox').checked = false;
       syncResetButtons();
       document.getElementById('resetSafetyModal').classList.remove('hidden');
