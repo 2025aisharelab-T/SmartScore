@@ -54,3 +54,26 @@ test('빈칸과 배점 초과는 예외 승인할 수 없다', () => {
     assert.equal(J.evaluateScoreStatus(s, criteria).isValid, false);
   }
 });
+
+const vendors = [{ id: 'v1', code: '①' }, { id: 'v2', code: '②' }];
+
+test('열 순서가 바뀌어도 기호로 연결', () => {
+  const m = J.matchColumns(vendors, [{ code: '②', n: 2 }, { code: ' ① ', n: 1 }]);
+  assert.deepEqual(m.map(x => [x.data.n, x.matched]), [[1, true], [2, true]]);
+});
+
+test('기호가 없으면 순서값은 주되 matched=false', () => {
+  const m = J.matchColumns(vendors, [{ code: null, n: 1 }, { code: '②', n: 2 }]);
+  assert.deepEqual([m[0].matched, m[0].issue, m[0].data.n], [false, 'missing', 1]);
+  assert.equal(m[1].matched, true);
+});
+
+test('기호가 중복이면 matched=false', () => {
+  const m = J.matchColumns(vendors, [{ code: '①' }, { code: '①' }]);
+  assert.deepEqual([m[0].matched, m[0].issue], [false, 'duplicate']);
+});
+
+test('다른 제안사 기호가 붙은 열은 순서로 가져오지 않는다', () => {
+  const m = J.matchColumns(vendors, [{ code: '②' }]);
+  assert.equal(m[0].data, null);
+});

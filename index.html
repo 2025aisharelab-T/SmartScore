@@ -2966,15 +2966,17 @@ ${vendorsPrompt}
 
     function recordAiComparison(evId, vendor, vIdx, ocrResult) {
       const s = ensureScoreSlot(evId, vendor.id);
-      const ocrVendor = ocrResult.vendors[vIdx] || ocrResult.vendors.find(x => String(x.code) === String(vendor.code));
-      if (!ocrVendor) return null;
-      const msgs = diffAgainstAi(s, ocrVendor);
+      const m = SSJudge.matchColumns(AppState.settings.vendors, ocrResult.vendors)[vIdx];
+      if (!m || !m.data) return null;
+      const msgs = diffAgainstAi(s, m.data);
+      if (!m.matched) msgs.unshift(`• AI 응답에서 기호 ${vendor.code} 열을 특정하지 못했습니다(순서로 추정해 비교).`);
       if (msgs.length) {
         s.confirmed = false;
+        s.exception = null;
         s.unreviewed['__ai'] = 'fix';
+        s.review = { reasons: [{ code: 'ai-diff', key: null, msg: msgs.join(' ') }], diffs: {}, note: 'AI 재판독 대조 불일치', done: {} };
         s.logs = ['⚠️ AI 재판독과 화면 입력값이 다릅니다 — 원본 사진과 대조 후 [확인 완료]를 눌러 주세요.', ...msgs];
       } else {
-        delete s.unreviewed['__ai'];
         if (!s.logs) s.logs = [];
         s.logs.push('✅ AI 재판독과 화면 입력값이 일치합니다.');
       }
@@ -3021,6 +3023,7 @@ ${vendorsPrompt}
       showToast('전원 AI 재판독 대조 중...', '등록된 모든 평가표 사진을 다시 읽어 화면 값과 비교합니다.');
       let same = 0, diff = 0, failed = 0, skipped = 0, reason = '';
       for (const ev of AppState.evaluators) {
+        if (ev.excluded) continue;
         const dbImg = ev.hasImage ? await getImageFromDB(ev.id) : null;
         if (!dbImg || !dbImg.fullImage) { skipped++; continue; }
         const ocrResult = await verifySheetIntegrityWithGemini(ev.id, dbImg.fullImage);

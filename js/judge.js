@@ -89,6 +89,20 @@
     };
   }
 
-  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus };
+  const codeOf = x => String((x && x.code) ?? '').trim();
+
+  function matchColumns(vendors, list) {
+    const rows = Array.isArray(list) ? list : [];
+    const known = new Set(vendors.map(codeOf));
+    return vendors.map((v, i) => {
+      const hits = rows.filter(r => r && codeOf(r) === codeOf(v));
+      if (hits.length === 1) return { data: hits[0], matched: true, issue: '' };
+      // 순서로 추정한 값은 보여주기만 한다. 다른 제안사 기호가 붙은 열은 가져오지 않는다.
+      const byOrder = rows[i] && (!known.has(codeOf(rows[i])) || codeOf(rows[i]) === codeOf(v)) ? rows[i] : null;
+      return { data: byOrder, matched: false, issue: hits.length > 1 ? 'duplicate' : 'missing' };
+    });
+  }
+
+  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
