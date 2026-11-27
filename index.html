@@ -4009,7 +4009,7 @@ rubric이 없으면 null로 두세요.`;
         const st = evaluateScoreStatus(AppState.scores[activeEv.id]?.[v.id], criteria);
         if (st.hasEmpty) evHasEmpty = true;
         if (st.hasZero) evHasZero = true;
-        if (st.isMismatch || st.hasOverMax) evHasMismatch = true;
+        if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) evHasMismatch = true;
         if (st.statusType === 'unconfirmed') evHasUnconfirmed = true;
       });
 
@@ -4124,6 +4124,7 @@ rubric이 없으면 null로 두세요.`;
         if (!activeEv.hasImage) return pill('bg-rose-600 text-white', '미등록');
         if (st.hasEmpty) return pill('bg-rose-600 text-white', '오류 (빈값)');
         if (st.hasZero) return pill('bg-amber-500 text-slate-950', '점검 (0점)');
+        if (st.hasGradeConflict) return pill('bg-rose-600 text-white', '점검 (등급 불일치)');
         if (st.isMismatch || st.hasOverMax) return pill('bg-rose-600 text-white', '점검 (불일치)');
         if (st.statusType === 'unconfirmed') return pill('bg-amber-500 text-slate-950', '확인필요');
         return pill('bg-emerald-500/20 text-emerald-400 border border-emerald-500/30', '✅ 검수완료');
