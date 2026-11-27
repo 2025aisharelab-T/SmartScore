@@ -434,3 +434,43 @@ test('D3: 판독 대기 중이어도 확인된 불일치 열은 목록에 올라
   const q = J.buildReviewQueue(state([person('a', { batch: { state: 'reading' } })], { a: { v1: rec({ writtenTotal: 95, confirmed: true }) } }));
   assert.deepEqual(q.map(x => x.key), [null]);
 });
+
+const keyed = (over = {}, keys = ['c1']) => rec({ unreviewed: { c1: 'ai', c2: 'ai', __ai: 'fix' }, review: { reasons: keys.map(key => ({ code: 'reread-diff', key })), diffs: {}, done: {} }, ...over });
+// 칸 처리 표시만 남고, 열은 확인되지 않은 채 열 전체 항목이 된다
+const assertWholeColumnLeft = (s, crit = criteria) => {
+  const unreviewed = structuredClone(s.unreviewed);
+  assert.equal(J.resolveReviewItem(s, crit, 'c1'), false);
+  assert.deepEqual(s.review.done, { c1: true });
+  assert.equal(s.confirmed, false);
+  assert.equal(s.confirmedAt, undefined);
+  assert.deepEqual(s.unreviewed, unreviewed);
+  assert.deepEqual(J.buildReviewQueue({ ...state([person('a')], { a: { v1: s } }), criteria: crit }).map(q => q.key), [null]);
+};
+
+test('마지막 의심 칸 처리로 합계가 어긋나면 열을 확인하지 않는다', () => {
+  const crit = [{ id: 'c1', name: '항목1', maxScore: 20 }, { id: 'c2', name: '항목2', maxScore: 20 }];
+  const s = keyed({ items: { c1: 12, c2: 20 }, writtenTotal: 30 });
+  assertWholeColumnLeft(s, crit);
+  assert.equal(J.approveException(s, crit, '사유'), false);
+  assert.equal(J.resolveReviewItem(s, crit, null), true);
+});
+
+test('마지막 의심 칸 처리 후 등급과 점수가 다르면 열을 확인하지 않는다', () => {
+  assertWholeColumnLeft(keyed({ items: { c1: 54, c2: 40 }, writtenTotal: 94, grades: { c1: 'su' } }));
+});
+
+test('마지막 의심 칸 처리 후 0점이 있으면 열을 확인하지 않는다', () => {
+  assertWholeColumnLeft(keyed({ items: { c1: 0, c2: 40 }, writtenTotal: 40 }));
+});
+
+test('마지막 의심 칸 처리 후 합계란이 공란이면 열을 확인하지 않는다', () => {
+  assertWholeColumnLeft(keyed({ writtenTotal: '', totalBlank: true }));
+});
+
+test('마지막 의심 칸 처리 후 합계로 대조되는 열은 확인한다', () => {
+  const s = keyed({}, ['c1', 'c2']);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c1'), false);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c2'), true);
+  assert.equal(s.confirmed, true);
+  assert.deepEqual(s.unreviewed, {});
+});

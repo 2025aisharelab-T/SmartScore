@@ -4368,6 +4368,7 @@ rubric이 없으면 null로 두세요.`;
     // 12b. FOCUSED REVIEW (suspect items only) & NAME CHECK
     // =======================================================================
     const CONFIRMED_LOG = '✅ 사람이 원본과 대조하여 확인함';
+    const TOTAL_MISSING_MSG = '적힌 총점이 비어 있습니다. 종이의 합계란이 비어 있으면 [합계란 공란]을 켜세요. 합계란에 점수가 적혀 있을 때만 적힌 그대로 입력합니다.';
     const REVIEW_CHANGED_MSG = '화면을 연 뒤에 이 항목의 내용이 바뀌어 아무것도 저장하지 않았습니다. 최신 내용을 다시 확인해 주세요.';
     let reviewMode = null;        // null | 'items' | 'names'
     let reviewSeq = 0;            // 마지막으로 요청한 화면만 그린다
@@ -4491,6 +4492,7 @@ rubric이 없으면 null로 두세요.`;
             <input type="number" inputmode="decimal" step="any" min="0" data-review-row="${i}" value="${esc(current)}" aria-label="${esc(reviewKeyLabel(k))} 직접 입력" placeholder="직접 입력"
               class="w-28 bg-slate-900 border border-slate-600 rounded-lg px-2 py-2 text-sm text-white font-bold" onwheel="this.blur()"
               onkeydown="reviewEnter(event, ${token})" ${item.key ? '' : `oninput="refreshReviewActions(${token})" onchange="reviewColumnChange(${token}, ${i})"`} />
+            ${!item.key && k === '__total' ? `<button type="button" onclick="reviewToggleTotalBlank(${token})" id="btnReviewTotalBlank" class="px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap">합계란 공란</button>` : ''}
             ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">원본 등급: ${grade === 'su' ? '수' : '우'}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
           </div></div>`;
       }).join('');
@@ -4535,12 +4537,15 @@ rubric이 없으면 null로 두세요.`;
       if (!messages.length) messages.push(st.isValid && st.totalBlank ? '합계란이 공란이라 합계로 대조할 수 없습니다. 원본을 확인해 주세요.' : st.statusLabel);
       const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])];
       const conflict = st.statusType === 'mismatch' || st.statusType === 'grade';
+      const totalMissing = !item.key && !st.totalBlank && isBlank(s.writtenTotal);
+      const stateText = !s.confirmed && st.isValid && st.totalBlank ? '원본 확인 필요 (합계란 공란)' : st.statusLabel;
       document.getElementById('reviewInfo').innerHTML = `
         ${messages.map(m => `<div>• ${esc(m)}</div>`).join('')}
         ${s.review && s.review.note ? `<div class="font-bold">${esc(s.review.note)}</div>` : ''}
         ${suggestions.length ? `<div id="reviewSuggestions" class="text-slate-300"><div class="font-bold text-amber-300">수정 후보 (자동 적용하지 않음 · 원본 확인 필요)</div>${suggestions.map(t => `<div>- ${esc(t)}</div>`).join('')}</div>` : ''}
-        ${!item.key ? `<div class="font-mono text-slate-200">항목 합계 ${st.calculatedSum} / 적힌 총점 ${esc(st.totalBlank ? '(합계란 공란)' : reviewShown(s.writtenTotal))} — 현재 상태: ${esc(st.statusLabel)}</div>` : ''}
-        ${!item.key && (st.hasEmpty || st.hasOverMax) ? '<div class="text-rose-300 font-bold">빈칸이나 배점 초과를 먼저 수정해야 확인할 수 있습니다.</div>' : ''}
+        ${!item.key ? `<div class="font-mono text-slate-200">항목 합계 ${st.calculatedSum} / 적힌 총점 ${esc(st.totalBlank ? '(합계란 공란)' : reviewShown(s.writtenTotal))} — 현재 상태: ${esc(stateText)}</div>` : ''}
+        ${totalMissing ? `<div class="text-rose-300 font-bold">${TOTAL_MISSING_MSG}</div>` : ''}
+        ${!item.key && (st.emptyItems.length || st.hasOverMax) ? '<div class="text-rose-300 font-bold">빈칸이나 배점 초과를 먼저 수정해야 확인할 수 있습니다.</div>' : ''}
         ${!item.key && s.confirmed && conflict ? '<div class="text-slate-300">원본 확인을 마쳤습니다. 점수를 정정하거나, 원본에 그렇게 적혀 있으면 사유를 기록하고 예외 승인하세요.</div>' : ''}`;
     }
 
@@ -4556,6 +4561,10 @@ rubric이 없으면 null로 두세요.`;
       });
       const type = evaluateScoreStatus(s, AppState.settings.criteria).statusType;
       const exception = !!s.confirmed && (type === 'mismatch' || type === 'grade');
+      const blank = document.getElementById('btnReviewTotalBlank');
+      blank.setAttribute('aria-pressed', String(!!s.totalBlank));
+      blank.className = `px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap ${s.totalBlank ? 'bg-slate-500 text-white' : 'bg-slate-800 text-slate-300'}`;
+      document.querySelector(`#reviewBody [data-review-row="${keys.indexOf('__total')}"]`).placeholder = s.totalBlank ? '공란' : '직접 입력';
       const column = document.getElementById('btnReviewColumn');
       column.classList.toggle('hidden', exception);
       column.disabled = !SSJudge.canConfirmColumn(draft, AppState.settings.criteria);
@@ -4718,12 +4727,23 @@ rubric이 없으면 null로 두세요.`;
       entries.forEach(([k, v]) => { changed = applyReviewValue(s, k, v) || changed; });
       if (!SSJudge.resolveReviewItem(s, AppState.settings.criteria, null)) {
         if (changed) { recordHumanInput(s, true); afterColumnEdit(ctx, true); }
-        showToast('확인할 수 없습니다', '빈칸이나 배점 초과를 먼저 수정해 주세요.');
+        const st = evaluateScoreStatus(s, AppState.settings.criteria);
+        const onlyTotal = !st.emptyItems.length && !st.hasOverMax && !st.totalBlank && isBlank(s.writtenTotal);
+        showToast('확인할 수 없습니다', onlyTotal ? TOTAL_MISSING_MSG : '빈칸이나 배점 초과를 먼저 수정해 주세요.');
         return;
       }
       s.logs = [...(s.logs || []), CONFIRMED_LOG];
       const st = recordHumanInput(s, changed);
       if (advanceReview(ctx)) showToast('원본 확인을 기록했지만 문제가 남아 있습니다', `${st.statusLabel} — 점수를 정정하거나 예외 승인해 주세요.`, 6000);
+    }
+
+    // 종이의 합계란이 비어 있다는 표시. 확인은 사람이 [원본 확인 완료]로 따로 한다.
+    function reviewToggleTotalBlank(token) {
+      const ctx = boundReview(token);
+      if (!ctx || ctx.item.key) return;
+      flipTotalBlank(ctx.s);
+      recordHumanInput(ctx.s, true);
+      afterColumnEdit(ctx, true);
     }
 
     function clearReviewGrade(token, row) {
@@ -5537,13 +5557,18 @@ rubric이 없으면 null로 두세요.`;
     // The paper's total cell is genuinely empty: nothing to cross-check against.
     function toggleTotalBlank(evaluatorId, vendorId) {
       const s = ensureScoreSlot(evaluatorId, vendorId);
+      flipTotalBlank(s);
+      afterManualChange(s);
+    }
+
+    function flipTotalBlank(s) {
       s.totalBlank = !s.totalBlank;
       if (s.totalBlank) s.writtenTotal = '';
       delete s.unreviewed['__total'];
       s.edited = true;
       if (s.source === 'none') s.source = 'manual';
       s.confirmed = false;
-      afterManualChange(s);
+      s.exception = null;
     }
 
     // A person compared the paper with the screen and accepts this sheet as it is.

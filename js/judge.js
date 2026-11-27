@@ -355,6 +355,9 @@
       if (!reasons || !reasons.length || !reasons.every(r => r.key) || !reasons.some(r => r.key === key)) return false;
       s.review.done = { ...(s.review.done || {}), [key]: true };
       if (reasons.some(r => !s.review.done[r.key])) return false;
+      // 사람이 본 것은 의심 칸뿐이다. 열 전체가 합계로 대조되지 않으면 확인하지 않고 열 전체 확인으로 넘긴다.
+      const st = evaluateScoreStatus({ ...s, confirmed: false }, criteria);
+      if (!st.crossChecked || st.hasOverMax || st.hasZero || st.gradeItems.length) return false;
     }
     if (!canConfirmColumn(s, criteria)) return false;
     confirmColumn(s);
