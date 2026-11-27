@@ -1249,6 +1249,7 @@
      *  unreviewed   : { criterionId | '__total': 'ocr' | 'ai' | 'fix' }  machine-read values no human has looked at
      *  confirmed    : a human compared the paper with the screen and accepted the sheet
      *  stages       : honest per-pass log produced by run3StageInspectionForVendor
+     *  aiSuggestions, sumSuggestions : optional text-only '수정 후보' for AI readings (never applied by the app)
      */
     function newScoreRecord() {
       const items = {};
@@ -1752,13 +1753,13 @@
     function inspectAiRecord(s, opts) {
       const criteria = AppState.settings.criteria;
       const st = refreshScoreStatus(s);
-      const logs = [];
+      const candidates = [];
       if (st.sumDiffers) {
         criteria.forEach(c => {
           const set = rubricSet(c), cur = parseFloat(s.items[c.id]);
           digitVariants(cur).forEach(to => {
             if (to > 0 && to <= c.maxScore && (!set.length || set.includes(to)) && r4(st.calculatedSum - cur + to) === r4(st.writtenTotal))
-              logs.push(`수정 후보: [${c.name}] ${cur} → ${to} (원본 확인 필요)`);
+              candidates.push(`수정 후보: [${c.name}] ${cur} → ${to} (원본 확인 필요)`);
           });
         });
       }
@@ -1767,7 +1768,7 @@
         { n: 2, state: 'skip', note: 'AI 판독 — 재판독 비교는 판독 시 수행' },
         { n: 3, state: 'skip', note: 'AI 판독값은 자동 보정하지 않음' }
       ];
-      s.logs = logs;
+      s.sumSuggestions = candidates;                  // 매번 다시 계산해 덮어쓴다. s.logs(이력)는 건드리지 않는다.
       s.passStage = st.isValid ? 1 : 0;
       if (!opts.noSave) saveAppState();
       return s;
@@ -2878,12 +2879,12 @@ JSON 형식:
         Object.keys(col.items).forEach(k => { if (col.items[k] !== '') s.unreviewed[k] = 'ai'; });
         if (!col.pass) {
           s.unreviewed['__ai'] = 'fix';
-          col.reasons.forEach(r => { if (r.key && r.key !== '__total') s.flags[r.key] = r.msg; });
+          col.reasons.forEach(r => { if (r.key && r.key !== '__total') s.flags[r.key] = s.flags[r.key] ? `${s.flags[r.key]} · ${r.msg}` : r.msg; });
           s.review = { reasons: col.reasons, diffs: col.diffs, note: col.note, done: {} };
         }
         AppState.scores[ev.id][col.vendorId] = s;
+        if (col.suggestions.length) s.aiSuggestions = [...col.suggestions];
         run3StageInspectionForVendor(ev.id, col.vendorId, true, { noSave: true });
-        if (col.suggestions.length) s.logs = [...col.suggestions, ...s.logs];
         if (col.note) s.logs = [`⚠️ ${col.note}`, ...s.logs];
       });
       return judged.columns.every(c => c.pass) ? 'pass' : 'check';
@@ -3998,6 +3999,8 @@ rubric이 없으면 null로 두세요.`;
       const st = refreshScoreStatus(s);
       s.passStage = st.isValid ? '수동' : 0;
       s.stages = [];                       // a stage log describing the old machine reading no longer applies
+      delete s.aiSuggestions;              // advice about the old values must not outlive a human edit
+      delete s.sumSuggestions;
       saveAppState();
       renderStep3();
     }
@@ -4495,9 +4498,29 @@ rubric이 없으면 null로 두세요.`;
       box.classList.remove('hidden');
     }
 
+    // AI 판독의 확인 사항(재판독 메모·사유·1차/2차 값)과 수정 후보. 보여주기만 하며 값을 적용하는 버튼은 두지 않는다.
+    function aiReviewNoticeHtml(s) {
+      if (s.confirmed) return '';
+      const review = s.review || null;
+      const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])];
+      if (!review && !suggestions.length) return '';
+      const shown = v => isBlank(v) ? '(빈값)' : String(v);
+      const keyName = k => k === '__total' ? '적힌 총점' : ((AppState.settings.criteria.find(c => c.id === k) || {}).name || k);
+      const list = (title, rows) => rows.length
+        ? `<div><div class="text-[11px] font-black text-amber-300">${title}</div><ul class="list-disc pl-4 space-y-0.5">${rows.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : '';
+      return `
+        <div class="min-w-0 max-w-full p-3 rounded-2xl border border-amber-500/50 bg-amber-950/20 text-xs text-amber-100 leading-relaxed break-words space-y-2" style="overflow-wrap:anywhere">
+          ${review ? `<div class="font-black text-white">AI 판독 확인 사항 (판독 시점 기준)</div>
+          ${review.note ? `<div class="font-bold">${esc(review.note)}</div>` : ''}
+          ${list('확인 사유', (review.reasons || []).map(r => r.msg))}
+          ${list('1차·2차 판독 비교', Object.entries(review.diffs || {}).map(([k, v]) => `${keyName(k)}: 1차 ${shown(v[0])} / 2차 ${shown(v[1])}`))}` : ''}
+          ${list('수정 후보 (자동 적용하지 않음 · 원본 확인 필요)', suggestions)}
+        </div>`;
+    }
+
     function renderScoreCropOverrideRows(evaluatorId, vendorId, vendorScore) {
       const container = document.getElementById('scoreCropOverrideContainer');
-      container.innerHTML = '';
+      container.innerHTML = aiReviewNoticeHtml(vendorScore);
       const criteria = AppState.settings.criteria;
       const st = evaluateScoreStatus(vendorScore, criteria);
       const crops = cropCache[evaluatorId];
@@ -4546,7 +4569,7 @@ rubric이 없으면 null로 두세요.`;
               ${unrev ? `<span class="flex-shrink-0 whitespace-nowrap text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black">${unrev === 'fix' ? '추정 보정' : (unrev === 'ai' ? 'AI 판독' : 'OCR 추정')}</span>` : ''}
             </div>
             <div class="text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">만점 한도: <span class="font-mono font-bold text-slate-300">${crit.maxScore}점</span>${set.length ? ` · 수 ${set[0]} / 우 ${set[1]}` : ''}</div>
-            ${flag ? `<div class="text-[10px] text-amber-400 mt-0.5">${esc(flag)}</div>` : ''}
+            ${flag ? `<div class="text-[10px] text-amber-400 mt-0.5" style="overflow-wrap:anywhere">${esc(flag)}</div>` : ''}
             ${blank ? '<div class="text-[10px] text-rose-400 font-bold mt-0.5">⚠️ 자동 판독 실패 — 손글씨 조각/원본 사진을 보고 입력하세요</div>' : ''}
           </div>
 
