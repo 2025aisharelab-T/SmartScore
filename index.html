@@ -3791,6 +3791,7 @@ rubric이 없으면 null로 두세요.`;
       if (!activeEv) return;
       activeEv.realName = val.trim();
       activeEv.nameConfirmed = !!val.trim();          // 사람이 직접 입력
+      activeEv.nameRev = (activeEv.nameRev || 0) + 1;
       activeEv.mappedName = val.trim() ? `평가위원 ${activeEv.code} (${val.trim()})` : `평가위원 ${activeEv.code}`;
       document.getElementById('activeSlotTitle').textContent = activeEv.mappedName;
       saveAppState();
@@ -4025,6 +4026,9 @@ rubric이 없으면 null로 두세요.`;
     let batchSaving = false;         // 시작 후 저장 중 (확인 화면을 바꿀 수 없다)
     let singleRegistering = false;   // 한 장 등록 중
     const batchInFlight = new Set(); // 지금 판독 중인 위원 id
+    // [다시 판독]이 허락받은 범위: 위원 id -> 재시도를 시작할 때의 사람 입력. 실행 중인 배치에서만 유효하고 저장하지 않는다.
+    const retryApprovals = new Map();
+    const NEWER_INPUT_BATCH_ERROR = '다시 판독을 시작한 뒤 직접 입력하거나 확인한 내용이 있어 판독 결과를 적용하지 않았습니다. [다시 판독]하거나 직접 입력한 뒤 확인해 주세요.';
     const HAND_TYPED_BATCH_ERROR = '점수를 직접 입력해 자동 판독에서 제외했습니다. [다시 판독]하거나 나머지를 직접 입력한 뒤 확인해 주세요.';
 
     function slotIsUsed(ev) {
@@ -4191,14 +4195,28 @@ rubric이 없으면 null로 두세요.`;
     function hasHumanInput(ev) {
       return AppState.settings.vendors.some(v => { const s = AppState.scores[ev.id]?.[v.id]; return s && (s.edited || s.confirmed); });
     }
+    // 사람이 이 시트에 남긴 입력. humanRev·nameRev 는 같은 값을 다시 입력한 경우도 구별한다.
+    function humanInputSnapshot(ev) {
+      return JSON.stringify([ev.realName || '', !!ev.nameConfirmed, ev.nameRev || 0, AppState.settings.vendors.map(v => {
+        const s = AppState.scores[ev.id]?.[v.id] || {};
+        return [s.humanRev || 0, !!s.edited, !!s.confirmed, s.confirmedAt || 0, s.items, s.writtenTotal, !!s.totalBlank, s.exception || null];
+      })]);
+    }
+    // 판독 결과를 적용하면 안 되는 이유. 없으면 ''
+    function batchApplyBlocker(ev) {
+      if (retryApprovals.has(ev.id)) return humanInputSnapshot(ev) === retryApprovals.get(ev.id) ? '' : NEWER_INPUT_BATCH_ERROR;
+      return hasHumanInput(ev) ? HAND_TYPED_BATCH_ERROR : '';
+    }
     // 손으로 입력한 대기 시트는 자동 판독 대상이 아니므로 '실패'로 옮겨 [다시 판독]·[직접 입력]을 제공한다.
     // 지금 판독 중인 시트는 판독이 끝날 때 정리한다.
     function releaseHandTypedSheets() {
       AppState.evaluators.forEach(ev => {
         const state = ev.batch && ev.batch.state;
-        if ((state !== 'queued' && state !== 'reading') || batchInFlight.has(ev.id) || !hasHumanInput(ev)) return;
+        if ((state !== 'queued' && state !== 'reading') || batchInFlight.has(ev.id)) return;
+        const why = batchApplyBlocker(ev);
+        if (!why) return;
         ev.batch.state = 'failed';
-        ev.batch.error = HAND_TYPED_BATCH_ERROR;
+        ev.batch.error = why;
       });
     }
     // 실패한 시트라도 모든 열을 사람이 확인했으면 더 알리지 않는다.
@@ -4213,13 +4231,15 @@ rubric이 없으면 null로 두세요.`;
 
     async function processBatchSheet(evId) {
       const ev = AppState.evaluators.find(e => e.id === evId);
-      if (ev && hasHumanInput(ev)) throw new Error(HAND_TYPED_BATCH_ERROR);
+      const assertApplicable = () => { const why = ev && batchApplyBlocker(ev); if (why) throw new Error(why); };
+      assertApplicable();
       const record = await getImageFromDB(evId);
       if (!ev || !record || !record.fullImage) throw Object.assign(new Error('저장된 사진이 없습니다. 다시 등록해 주세요.'), { kind: 'request' });
       const judged = await readSheetWithAi(record.fullImage);
-      if (hasHumanInput(ev)) throw new Error(HAND_TYPED_BATCH_ERROR);   // 판독 중 직접 입력한 값을 보존
+      assertApplicable();                                     // 판독 중 직접 입력한 값을 보존
       const typedName = ev.nameConfirmed ? { realName: ev.realName, mappedName: ev.mappedName, nameConfirmed: true } : null;
-      const state = applyJudgedSheet(ev, judged);
+      const state = applyJudgedSheet(ev, judged);             // 기존 값은 판독에 성공한 여기에서만 바뀐다
+      retryApprovals.delete(evId);
       if (typedName) Object.assign(ev, typedName);            // 기다리는 동안 직접 입력한 성명을 보존
       ev.engine = 'gemini';
       if (!ev.batch.gridOk) {
@@ -4233,13 +4253,19 @@ rubric이 없으면 null로 두세요.`;
       return { state };
     }
 
-    async function resumeBatch(ids) {
+    async function resumeBatch(ids, approval = null) {
       if (guardBatchStart()) return;
       releaseHandTypedSheets();
       const targets = ids || pendingBatchIds();
       if (!targets.length) { renderEvaluatorSlotGrid(); return; }
       if (!requireBatchKey()) return;
       batchRunning = true;
+      if (approval) {
+        retryApprovals.set(approval.evId, approval.snapshot);
+        Object.assign(AppState.evaluators.find(e => e.id === approval.evId).batch, { state: 'queued', error: '' });
+        saveAppState();
+        renderEvaluatorSlotGrid();
+      }
       renderBatchStatus('');
       let result;
       try {
@@ -4257,6 +4283,7 @@ rubric이 없으면 null로 두세요.`;
             if (!ev || !ev.batch) return;
             ev.batch.state = state;
             ev.batch.error = state === 'failed' ? message : '';
+            if (state !== 'reading' && state !== 'queued') retryApprovals.delete(id);
             releaseHandTypedSheets();
             saveAppState();
             renderEvaluatorSlotGrid();
@@ -4265,6 +4292,7 @@ rubric이 없으면 null로 두세요.`;
         });
       } finally {
         batchInFlight.clear();
+        retryApprovals.clear();                       // 멈춘 실행의 허락은 이어지지 않는다
         batchRunning = false;
         releaseHandTypedSheets();
         saveAppState();
@@ -4282,12 +4310,9 @@ rubric이 없으면 null로 두세요.`;
     async function retryBatchSlot(evId) {
       const ev = AppState.evaluators.find(e => e.id === evId);
       if (!ev || !ev.batch || guardBatchStart() || !requireBatchKey()) return;   // 키가 없으면 입력값을 지우지 않는다
-      if (hasHumanInput(ev) && !confirm('직접 입력한 점수가 다시 판독한 값으로 바뀝니다. 계속할까요?')) return;
-      AppState.settings.vendors.forEach(v => { AppState.scores[evId][v.id] = newScoreRecord(); });
-      ev.batch.state = 'queued';
-      ev.batch.error = '';
-      saveAppState();
-      await resumeBatch([evId]);
+      if (hasHumanInput(ev) && !confirm('새로 판독하는 데 성공하면 직접 입력한 점수가 다시 판독한 값으로 바뀝니다. 실패하면 지금 값이 그대로 남습니다. 계속할까요?')) return;
+      // 점수·성명·확인 상태는 여기서 지우지 않는다. 판독에 성공해야 바뀐다.
+      await resumeBatch([evId], { evId, snapshot: humanInputSnapshot(ev) });
     }
 
     function renderBatchStatus(message) {
@@ -4346,6 +4371,7 @@ rubric이 없으면 null로 두세요.`;
       const st = refreshScoreStatus(s);
       s.passStage = st.isValid ? '수동' : 0;
       s.stages = [];                       // a stage log describing the old machine reading no longer applies
+      s.humanRev = (s.humanRev || 0) + 1;
       delete s.aiSuggestions;              // advice about the old values must not outlive a human edit
       delete s.sumSuggestions;
       releaseHandTypedSheets();
@@ -5022,6 +5048,7 @@ rubric이 없으면 null로 두세요.`;
       const s = ensureScoreSlot(AppState.activeEvaluatorId, AppState.activeVendorId);
       s.confirmed = true;
       s.confirmedAt = Date.now();
+      s.humanRev = (s.humanRev || 0) + 1;
       s.unreviewed = {};
       s.flags = {};
       s.logs = [...(s.logs || []), '✅ 사람이 원본과 대조하여 확인함'];
