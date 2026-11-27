@@ -208,6 +208,49 @@
     return vendors.map((v, i) => judgeColumn(matches[i], criteria, v));
   }
 
-  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading };
+  const REREAD_CODES = new Set(['column', 'incomplete', 'grade', 'range', 'sum']);
+
+  async function runSheetReading(read, criteria, vendors) {
+    const parsed = await read();
+    if (!parsed || !Array.isArray(parsed.vendors) || !parsed.vendors.length) {
+      const e = new Error('AI 응답에서 제안사 점수를 찾지 못했습니다.'); e.kind = 'format'; throw e;
+    }
+    const columns = judgeReading(parsed, criteria, vendors).map(c => ({ ...c, diffs: {}, note: '' }));
+    const failed = c => c.reasons.some(r => REREAD_CODES.has(r.code));
+    const out = { parsed, columns, rereadRan: false, rereadError: '' };
+    if (!columns.some(failed)) return out;
+
+    out.rereadRan = true;
+    let second;
+    try {
+      second = judgeReading(await read(), criteria, vendors);
+    } catch (e) {
+      out.rereadError = String((e && e.message) || e);
+      columns.forEach(c => { if (!c.pass) c.note = `재판독 실패: ${out.rereadError}`; });
+      return out;
+    }
+
+    columns.forEach((c, i) => {
+      const b = second[i];
+      const keys = [...criteria.map(x => x.id), TOTAL];
+      const at = (col, k) => k === TOTAL ? col.writtenTotal : col.items[k];
+      keys.forEach(k => { if (at(c, k) !== at(b, k)) c.diffs[k] = [at(c, k), at(b, k)]; });
+      const changed = Object.keys(c.diffs);
+      if (changed.length) {
+        const wasPass = c.pass;
+        changed.forEach(k => {
+          const name = k === TOTAL ? '총점' : criteria.find(x => x.id === k).name;
+          c.reasons.push({ code: 'reread-diff', key: k, msg: `${name}: 1차 ${c.diffs[k][0] === '' ? '(빈값)' : c.diffs[k][0]} / 2차 ${c.diffs[k][1] === '' ? '(빈값)' : c.diffs[k][1]}` });
+        });
+        c.pass = false;
+        c.note = wasPass ? '통과했던 열의 값이 재판독에서 달라졌습니다' : '재판독 결과가 첫 판독과 다릅니다';
+      } else if (!c.pass) {
+        c.note = '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인';
+      }
+    });
+    return out;
+  }
+
+  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

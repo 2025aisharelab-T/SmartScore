@@ -202,3 +202,54 @@ test('점수 칸 수가 평가 항목 수와 다르면 column', () => {
   assert.equal(c.pass, false);
   assert.ok(codes(c).includes('column'));
 });
+
+const reader = (...answers) => { let n = 0; const f = async (...args) => { assert.equal(args.length, 0); const a = answers[n++]; if (a instanceof Error) throw a; return structuredClone(a); }; f.calls = () => n; return f; };
+const badSum = () => { const c = goodCol('①'); c.total = { raw: '100', number: 100 }; return c; };
+
+test('모두 통과하면 재판독하지 않는다 (성명 누락 포함)', async () => {
+  const first = sheet(); first.name = null;
+  const read = reader(first);
+  const r = await J.runSheetReading(read, criteria, vendors);
+  assert.equal(read.calls(), 1);
+  assert.equal(r.columns.every(c => c.pass), true);
+});
+
+test('재판독이 같으면 확인 필요 + 안내문', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), goodCol('②'))), criteria, vendors);
+  assert.equal(r.columns[0].pass, false);
+  assert.equal(r.columns[0].note, '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인');
+  assert.equal(r.columns[1].pass, true);
+});
+
+test('재판독이 달라지면 통과해도 채택하지 않고 두 값을 남긴다', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet()), criteria, vendors);
+  assert.equal(r.columns[0].pass, false);
+  assert.equal(r.columns[0].writtenTotal, 100);
+  assert.deepEqual(r.columns[0].diffs.__total, [100, 94]);
+});
+
+test('통과했던 열이 재판독에서 달라지면 확인 대상', async () => {
+  const changed = goodCol('②'); changed.cells[0] = cell('수 60', '수', 60); changed.total = { raw: '100', number: 100 };
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), changed)), criteria, vendors);
+  assert.equal(r.columns[1].pass, false);
+  assert.equal(r.columns[1].items.c1, 54);
+  assert.deepEqual(r.columns[1].diffs.c1, [54, 60]);
+  assert.ok(r.columns[1].reasons.some(x => x.code === 'reread-diff' && x.key === 'c1'));
+});
+
+test('재판독 호출 실패는 첫 결과를 보존하고 이유를 남긴다', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), new Error('한도 초과')), criteria, vendors);
+  assert.equal(r.columns[0].writtenTotal, 100);
+  assert.match(r.columns[0].note, /재판독 실패: 한도 초과/);
+  assert.equal(r.rereadError, '한도 초과');
+});
+
+test('norubric 만으로는 재판독하지 않는다', async () => {
+  const read = reader(sheet());
+  await J.runSheetReading(read, [criteria[0], { id: 'c2', name: '항목2', maxScore: 40 }], vendors);
+  assert.equal(read.calls(), 1);
+});
+
+test('제안사 열이 없으면 format 오류', async () => {
+  await assert.rejects(J.runSheetReading(reader({ vendors: [] }), criteria, vendors), e => e.kind === 'format');
+});
