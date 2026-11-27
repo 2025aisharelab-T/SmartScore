@@ -103,6 +103,83 @@
     });
   }
 
-  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns };
+  function parseRaw(raw) {
+    const text = String(raw ?? '').trim().replace(/(\d)\s*[.,]\s*(\d)/g, '$1.$2');
+    const su = /수/.test(text), woo = /우/.test(text);
+    const grade = su && !woo ? 'su' : woo && !su ? 'woo' : null;
+    const nums = (text.match(/\d+(?:\.\d+)?/g) || []).map(parseFloat);
+    const paren = text.match(/[(（]\s*(\d+(?:\.\d+)?)/);
+    const number = paren ? parseFloat(paren[1]) : nums.length === 1 ? nums[0] : null;
+    return { grade, number, ambiguous: (su && woo) || (!paren && nums.length > 1) };
+  }
+  const gradeOf = g => (g === '수' || g === 'su') ? 'su' : (g === '우' || g === 'woo') ? 'woo' : null;
+
+  function judgeColumn(match, criteria, vendor) {
+    const data = match.data || {};
+    const col = { vendorId: vendor.id, items: {}, rawItems: {}, grades: {}, writtenTotal: '', rawTotal: '', totalBlank: false, reasons: [], pass: false, suggestions: [] };
+    const add = (code, key, msg) => col.reasons.push({ code, key, msg });
+    if (!match.matched) add('column', null, match.issue === 'duplicate'
+      ? `기호 ${vendor.code} 열이 두 개 이상입니다` : `기호 ${vendor.code} 열을 찾지 못해 순서로 추정했습니다`);
+
+    criteria.forEach((c, k) => {
+      const cell = (Array.isArray(data.cells) && data.cells[k]) || {};
+      const raw = parseRaw(cell.raw);
+      const aiNum = num(cell.number), aiGrade = gradeOf(cell.grade);
+      const grade = raw.grade || aiGrade;
+      const written = raw.number;                               // 원문에 실제로 적힌 숫자
+      let value = aiNum !== null ? aiNum : written;
+      if (value === null && grade) value = rubricValue(c, grade);
+      col.items[c.id] = value === null ? '' : value;
+      if (cell.raw !== null && cell.raw !== undefined) col.rawItems[c.id] = String(cell.raw);
+      if (value === null) { add('incomplete', c.id, `${c.name}: 점수를 읽지 못했습니다`); return; }
+
+      const problems = [];
+      if (!grade) problems.push('등급 없음');
+      if (written === null) problems.push('원문에 숫자 없음');
+      if (raw.ambiguous) problems.push('원문 해석이 여러 가지');
+      if (raw.grade && aiGrade && raw.grade !== aiGrade) problems.push('원문 등급과 AI 등급이 다름');
+      if (written !== null && aiNum !== null && written !== aiNum) problems.push(`원문 숫자(${written})와 AI 숫자(${aiNum})가 다름`);
+      const set = rubricSet(c);
+      if (grade && set.length && value !== rubricValue(c, grade)) problems.push('등급과 숫자가 맞지 않음');
+      if (set.length && problems.length) add('grade', c.id, `${c.name}: ${problems.join(', ')}`);
+      // 원본에 등급과 숫자가 모두 있을 때만 '원본의 등급'으로 남긴다.
+      if (raw.grade && written !== null && raw.grade === (aiGrade || raw.grade)) col.grades[c.id] = raw.grade;
+
+      const legal = set.length ? set.includes(value) : value > 0 && value <= c.maxScore;
+      if (!legal) {
+        add('range', c.id, `${c.name}: ${value}점은 가능한 점수가 아닙니다`);
+        const tenth = r4(value / 10);
+        if (value > c.maxScore && (!set.length || set.includes(tenth))) col.suggestions.push(`수정 후보: ${c.name} ${value} → ${tenth} (소수점 누락 가능성)`);
+      }
+    });
+
+    const total = data.total || {};
+    const rawT = parseRaw(total.raw);
+    const aiT = num(total.number);
+    const tv = aiT !== null ? aiT : rawT.number;
+    col.rawTotal = total.raw === null || total.raw === undefined ? '' : String(total.raw);
+    if (tv === null) {
+      col.totalBlank = !col.rawTotal.trim();
+      add('incomplete', TOTAL, '총점을 읽지 못했습니다');
+    } else {
+      col.writtenTotal = tv;
+      if (rawT.number === null || (aiT !== null && rawT.number !== aiT)) add('grade', TOTAL, '총점의 원문과 숫자가 다릅니다');
+      const vals = criteria.map(c => col.items[c.id]);
+      if (vals.every(v => v !== '')) {
+        const sum = r4(vals.reduce((a, v) => a + v, 0));
+        if (sum !== tv) add('sum', null, `항목 합계 ${sum} ≠ 적힌 총점 ${tv}`);
+      }
+    }
+    if (criteria.some(c => !rubricSet(c).length)) add('norubric', null, '수/우 규칙이 없는 항목이 있어 사람이 확인해야 합니다');
+    col.pass = col.reasons.length === 0;
+    return col;
+  }
+
+  function judgeReading(parsed, criteria, vendors) {
+    const matches = matchColumns(vendors, parsed && parsed.vendors);
+    return vendors.map((v, i) => judgeColumn(matches[i], criteria, v));
+  }
+
+  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

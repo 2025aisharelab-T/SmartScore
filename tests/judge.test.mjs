@@ -77,3 +77,74 @@ test('다른 제안사 기호가 붙은 열은 순서로 가져오지 않는다'
   const m = J.matchColumns(vendors, [{ code: '②' }]);
   assert.equal(m[0].data, null);
 });
+
+const cell = (raw, grade, number) => ({ raw, grade, number });
+export const goodCol = code => ({ code, cells: [cell('우 54', '우', 54), cell('수 40', '수', 40)], total: { raw: '94', number: 94 } });
+export const sheet = (...cols) => ({ name: '가나다', vendors: cols.length ? cols : [goodCol('①'), goodCol('②')] });
+const judge1 = col => J.judgeReading(sheet(col, goodCol('②')), criteria, vendors)[0];
+const codes = c => c.reasons.map(r => r.code);
+
+test('parseRaw: 등급·숫자·띄어 쓴 소수점', () => {
+  assert.deepEqual(J.parseRaw('우 22. 5'), { grade: 'woo', number: 22.5, ambiguous: false });
+  assert.deepEqual(J.parseRaw('수(20)'), { grade: 'su', number: 20, ambiguous: false });
+  assert.deepEqual(J.parseRaw('우'), { grade: 'woo', number: null, ambiguous: false });
+  assert.equal(J.parseRaw('18 20').ambiguous, true);
+});
+
+test('모든 조건을 만족하면 통과', () => {
+  const c = judge1(goodCol('①'));
+  assert.equal(c.pass, true);
+  assert.deepEqual(c.items, { c1: 54, c2: 40 });
+  assert.equal(c.writtenTotal, 94);
+});
+
+test('열 기호가 없으면 값은 채우되 통과 못 함', () => {
+  const c = judge1(goodCol(null));
+  assert.equal(c.pass, false);
+  assert.ok(codes(c).includes('column'));
+  assert.equal(c.items.c1, 54);
+});
+
+test('빈 칸·빈 총점은 incomplete', () => {
+  const col = goodCol('①');
+  col.cells[0] = cell(null, null, null);
+  col.total = { raw: null, number: null };
+  const c = judge1(col);
+  assert.deepEqual(c.reasons.filter(r => r.code === 'incomplete').map(r => r.key), ['c1', '__total']);
+  assert.equal(c.totalBlank, true);
+});
+
+test('등급만 있으면 환산값을 보여주되 통과 못 함', () => {
+  const col = goodCol('①'); col.cells[0] = cell('우', '우', 54);
+  const c = judge1(col);
+  assert.equal(c.items.c1, 54);
+  assert.ok(codes(c).includes('grade'));
+});
+
+test('원문·등급·숫자가 어긋나면 grade', () => {
+  for (const bad of [cell('우 54', '수', 54), cell('우 54', '우', 60), cell('수 54', '수', 54), cell('54', null, 54)]) {
+    const col = goodCol('①'); col.cells[0] = bad;
+    assert.ok(codes(judge1(col)).includes('grade'), JSON.stringify(bad));
+  }
+});
+
+test('수/우 값이 아닌 점수는 range, 값은 바꾸지 않는다', () => {
+  const col = goodCol('①'); col.cells[0] = cell('우 540', '우', 540);
+  const c = judge1(col);
+  assert.ok(codes(c).includes('range'));
+  assert.equal(c.items.c1, 540);
+  assert.ok(c.suggestions.some(t => t.includes('54')));
+});
+
+test('합계가 다르면 sum, 총점을 고치지 않는다', () => {
+  const col = goodCol('①'); col.total = { raw: '100', number: 100 };
+  const c = judge1(col);
+  assert.deepEqual(codes(c), ['sum']);
+  assert.equal(c.writtenTotal, 100);
+});
+
+test('수/우 규칙이 없는 항목이 있으면 합계가 맞아도 norubric', () => {
+  const free = [criteria[0], { id: 'c2', name: '항목2', maxScore: 40 }];
+  const c = J.judgeReading(sheet(), free, vendors)[0];
+  assert.deepEqual(codes(c), ['norubric']);
+});
