@@ -281,6 +281,89 @@
     return out;
   }
 
-  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading };
+  const UNREAD = new Set(['queued', 'reading', 'failed']);
+  const recordOf = (state, ev, v) => state.scores[ev.id] && state.scores[ev.id][v.id];
+
+  // 열 하나를 막는 이유. 없으면 ''
+  function columnBlocker(s, criteria) {
+    const st = evaluateScoreStatus(s, criteria);
+    if (!st.isValid) return st.statusType;
+    if (st.totalBlank && !(s && s.confirmed)) return 'totalBlank';
+    return '';
+  }
+
+  function collectBlockers(state) {
+    const { evaluators, vendors, criteria } = state;
+    const out = [];
+    const active = evaluators.filter(e => !e.excluded);
+    if (!active.length) return [{ type: 'noEvaluator', evaluatorId: null, vendorId: null }];
+    active.forEach(ev => {
+      const push = (type, vendorId = null) => out.push({ type, evaluatorId: ev.id, vendorId });
+      if (!ev.hasImage) return push('unregistered');
+      const unread = ev.batch && UNREAD.has(ev.batch.state) &&
+        !vendors.every(v => { const s = recordOf(state, ev, v); return s && s.confirmed; });
+      if (unread) push('unread');
+      else vendors.forEach(v => { const why = columnBlocker(recordOf(state, ev, v), criteria); if (why) push(why, v.id); });
+      if (!ev.nameConfirmed || !String(ev.realName || '').trim()) push('name');
+    });
+    return out;
+  }
+
+  function buildReviewQueue(state) {
+    const { evaluators, vendors, criteria } = state;
+    const out = [];
+    evaluators.forEach(ev => {
+      if (ev.excluded || !ev.hasImage) return;
+      const phase = ev.batch && ev.batch.state;
+      if (phase === 'queued' || phase === 'reading') return;
+      vendors.forEach(v => {
+        const s = recordOf(state, ev, v);
+        const why = columnBlocker(s, criteria) || (phase === 'failed' && !(s && s.confirmed) ? 'unread' : '');
+        if (!why) return;
+        const base = { evaluatorId: ev.id, vendorId: v.id };
+        const review = s && s.review;
+        if (why === 'unconfirmed' && review && review.reasons.length && review.reasons.every(r => r.key)) {
+          const keys = [...new Set(review.reasons.map(r => r.key))].filter(k => !(review.done && review.done[k]));
+          if (keys.length) { keys.forEach(key => out.push({ ...base, key })); return; }
+        }
+        out.push({ ...base, key: null });
+      });
+    });
+    return out;
+  }
+
+  function canConfirmColumn(s, criteria) {
+    const st = evaluateScoreStatus(s, criteria);
+    return !st.hasEmpty && !st.hasOverMax;
+  }
+
+  function confirmColumn(s) {
+    s.confirmed = true;
+    s.confirmedAt = Date.now();
+    s.unreviewed = {};
+    s.flags = {};
+  }
+
+  function resolveReviewItem(s, criteria, key) {
+    if (key) {
+      s.review = s.review || { reasons: [], diffs: {}, note: '', done: {} };
+      s.review.done = { ...(s.review.done || {}), [key]: true };
+      if (s.review.reasons.some(r => r.key && !s.review.done[r.key])) return false;
+    }
+    if (!canConfirmColumn(s, criteria)) return false;
+    confirmColumn(s);
+    return true;
+  }
+
+  function approveException(s, criteria, reason) {
+    const text = String(reason || '').trim();
+    const st = evaluateScoreStatus(s, criteria);
+    if (!text || !s.confirmed || !(st.statusType === 'mismatch' || st.statusType === 'grade')) return false;
+    s.exception = { reason: text, at: Date.now(), snapshot: snapshot(s, criteria) };
+    return true;
+  }
+
+  const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading,
+    collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -329,3 +329,64 @@ test('A: 첫 판독 실패 열이 재판독에서 기호 중복으로 추정되�
   assert.ok(r.columns[0].reasons.some(x => x.code === 'reread-diff' && x.key === null && x.msg.includes('두 개 이상')));
   assert.ok(r.columns[0].reasons.some(x => x.code === 'grade' && x.key === 'c1'));
 });
+
+const person = (id, over = {}) => ({ id, hasImage: true, realName: '가나다', nameConfirmed: true, ...over });
+const okRec = () => rec();
+const state = (evaluators, scores) => ({ evaluators, scores, vendors: [vendors[0]], criteria });
+const types = s => J.collectBlockers(s).map(b => b.type);
+
+test('모두 확인되면 차단 없음', () => {
+  assert.deepEqual(types(state([person('a')], { a: { v1: okRec() } })), []);
+});
+
+test('차단 사유: 미등록·성명 미확인·합계란 공란·판독 실패', () => {
+  assert.deepEqual(types(state([person('a', { hasImage: false })], {})), ['unregistered']);
+  assert.deepEqual(types(state([person('a', { nameConfirmed: false })], { a: { v1: okRec() } })), ['name']);
+  assert.deepEqual(types(state([person('a')], { a: { v1: rec({ writtenTotal: '', totalBlank: true }) } })), ['totalBlank']);
+  assert.deepEqual(types(state([person('a', { batch: { state: 'failed' } })], { a: { v1: okRec() } })), ['unread']);
+});
+
+test('직접 입력 후 확인하면 판독 실패 차단이 풀린다', () => {
+  assert.deepEqual(types(state([person('a', { batch: { state: 'failed' } })], { a: { v1: rec({ confirmed: true }) } })), []);
+});
+
+test('제외한 위원은 차단하지 않지만 전원 제외는 차단', () => {
+  const out = person('b', { hasImage: false, excluded: { reason: '불참' } });
+  assert.deepEqual(types(state([person('a'), out], { a: { v1: okRec() } })), []);
+  assert.deepEqual(types(state([out], {})), ['noEvaluator']);
+});
+
+test('예외 승인은 확인한 합계 불일치 열에만', () => {
+  const s = rec({ writtenTotal: 95 });
+  assert.equal(J.approveException(s, criteria, '합산 실수'), false);
+  J.confirmColumn(s);
+  assert.equal(J.approveException(s, criteria, '  '), false);
+  assert.equal(J.approveException(s, criteria, '합산 실수'), true);
+  assert.equal(J.evaluateScoreStatus(s, criteria).isValid, true);
+});
+
+test('빈칸·배점 초과 열은 확인할 수 없다', () => {
+  assert.equal(J.canConfirmColumn(rec({ items: { c1: '', c2: 40 } }), criteria), false);
+  assert.equal(J.canConfirmColumn(rec({ items: { c1: 70, c2: 40 } }), criteria), false);
+  assert.equal(J.canConfirmColumn(rec({ writtenTotal: 95 }), criteria), true);
+});
+
+test('특정 칸 사유만 있으면 칸 단위, 모두 처리해야 열 확인', () => {
+  const s = rec({ unreviewed: { __ai: 'fix' }, review: { reasons: [{ code: 'reread-diff', key: 'c1' }, { code: 'reread-diff', key: 'c2' }], diffs: {}, done: {} } });
+  const st = state([person('a')], { a: { v1: s } });
+  assert.deepEqual(J.buildReviewQueue(st).map(q => q.key), ['c1', 'c2']);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c1'), false);
+  assert.equal(s.confirmed, false);
+  assert.deepEqual(J.buildReviewQueue(st).map(q => q.key), ['c2']);
+  assert.equal(J.resolveReviewItem(s, criteria, 'c2'), true);
+  assert.deepEqual(J.buildReviewQueue(st), []);
+});
+
+test('합계 불일치처럼 칸을 특정할 수 없으면 열 전체', () => {
+  const s = rec({ writtenTotal: 95, unreviewed: { __ai: 'fix' }, review: { reasons: [{ code: 'sum', key: null }, { code: 'reread-diff', key: 'c1' }], diffs: {}, done: {} } });
+  assert.deepEqual(J.buildReviewQueue(state([person('a')], { a: { v1: s } })).map(q => q.key), [null]);
+});
+
+test('판독 대기 중인 칸은 검수 목록에 넣지 않는다', () => {
+  assert.deepEqual(J.buildReviewQueue(state([person('a', { batch: { state: 'queued' } })], { a: { v1: rec() } })), []);
+});
