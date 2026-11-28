@@ -75,10 +75,12 @@
     else if (hasOverMax) { statusType = 'over'; statusLabel = '배점초과 (오류)'; }
     else if (hasGradeConflict) { statusType = 'grade'; statusLabel = '점검필요 (등급·점수 불일치)'; }
     else if (isMismatch) { statusType = 'mismatch'; statusLabel = '점검필요 (불일치)'; }
+    // 합계란 공란은 대조할 총점이 없으므로, 사람이 원본과 자동 합산값을 확인하기 전까지 오류다.
+    else if (totalBlank && !confirmed) { statusType = 'totalBlank'; statusLabel = '오류 (합계란 공란)'; }
     else if (needsConfirm) { statusType = 'unconfirmed'; statusLabel = '확인필요 (OCR 추정)'; }
     else {
       statusType = 'valid';
-      statusLabel = exceptionApplied ? '검수완료 (예외 승인)' : totalBlank ? '검수완료 (합계란 공란)' : '검수완료';
+      statusLabel = exceptionApplied ? '검수완료 (예외 승인)' : totalBlank ? '합산값 확인 (합계란 공란)' : '검수완료';
     }
 
     return {
@@ -299,11 +301,10 @@
     return true;
   }
 
-  // 값에는 오류가 없지만 사람이 원본을 확인해야 끝나는 열의 이유. 'unread'(자동 판독 실패 시트) | 'totalBlank' | ''
+  // 값에는 오류가 없지만 사람이 원본을 확인해야 끝나는 열의 이유. 'unread'(자동 판독 실패 시트) | ''
   function uncheckedReason(ev, s, st) {
     if (!st.isValid || (s && s.confirmed)) return '';
-    if (ev && ev.batch && ev.batch.state === 'failed') return 'unread';
-    return st.totalBlank ? 'totalBlank' : '';
+    return ev && ev.batch && ev.batch.state === 'failed' ? 'unread' : '';
   }
 
   const UNREAD = new Set(['queued', 'reading', 'failed']);
@@ -312,9 +313,7 @@
   // 열 하나를 막는 이유. 없으면 ''
   function columnBlocker(s, criteria) {
     const st = evaluateScoreStatus(s, criteria);
-    if (!st.isValid) return st.statusType;
-    if (st.totalBlank && !(s && s.confirmed)) return 'totalBlank';
-    return '';
+    return st.isValid ? '' : st.statusType;
   }
 
   function collectBlockers(state) {

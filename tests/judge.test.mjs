@@ -537,12 +537,33 @@ test('원본 확인이 남은 이유: 판독 실패 시트, 합계란 공란', (
   const failed = { batch: { state: 'failed' } };
   const why = (ev, s) => J.uncheckedReason(ev, s, J.evaluateScoreStatus(s, criteria));
   assert.equal(why(failed, rec()), 'unread');
-  assert.equal(why(failed, rec({ writtenTotal: '', totalBlank: true })), 'unread');
-  assert.equal(why({}, rec({ writtenTotal: '', totalBlank: true })), 'totalBlank');
+  // 합계란 공란은 그 자체가 오류 상태이므로 '값에는 오류가 없는' 사유에 포함하지 않는다.
+  assert.equal(why(failed, rec({ writtenTotal: '', totalBlank: true })), '');
+  assert.equal(why({}, rec({ writtenTotal: '', totalBlank: true })), '');
   assert.equal(why(failed, rec({ confirmed: true })), '');
   assert.equal(why({}, rec()), '');
   assert.equal(why({ batch: { state: 'check' } }, rec()), '');
   assert.equal(why(null, rec()), '');
   assert.equal(why(failed, rec({ writtenTotal: 95 })), '');          // 이미 오류로 표시되는 열
   assert.equal(why(failed, undefined), '');
+});
+
+test('확인 전 합계란 공란은 오류, 합산값은 예시로만 제공하고 총점은 채우지 않는다', () => {
+  const s = rec({ writtenTotal: '', totalBlank: true });
+  const st = J.evaluateScoreStatus(s, criteria);
+  assert.equal(st.isValid, false);
+  assert.equal(st.statusType, 'totalBlank');
+  assert.equal(st.statusLabel, '오류 (합계란 공란)');
+  assert.equal(st.calculatedSum, 94);
+  assert.equal(s.writtenTotal, '');
+});
+
+test('원본과 합산 예시값을 확인하면 해결되고 일반 검수완료와 구분된다', () => {
+  const s = rec({ writtenTotal: '', totalBlank: true });
+  assert.equal(J.canConfirmColumn(s, criteria), true);
+  J.confirmColumn(s);
+  const st = J.evaluateScoreStatus(s, criteria);
+  assert.equal(st.isValid, true);
+  assert.equal(st.statusLabel, '합산값 확인 (합계란 공란)');
+  assert.equal(s.writtenTotal, '');
 });
