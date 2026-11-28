@@ -616,3 +616,38 @@ test('일괄 확인: 이미 끝난 열, 미등록·제외 위원은 대상도 �
     assert.deepEqual(p, { targets: [], skipped: [] });
   }
 });
+
+const reviewPlanOf = (s, ev = {}) => J.reviewBulkPlan(state([person('a', ev)], { a: { v1: s } }));
+const reviewWhy = (s, ev) => reviewPlanOf(s, ev).skipped.map(x => x.why);
+
+test('검수 일괄 확인: 합계가 맞는 열은 AI가 의심했어도 포함', () => {
+  for (const reasons of [[{ code: 'column', key: null }], [{ code: 'norubric', key: null }], [{ code: 'grade', key: 'c1' }], []]) {
+    const s = rec({ unreviewed: { c1: 'ai', c2: 'ai', __ai: 'fix' }, review: { reasons, diffs: {}, done: {}, note: '두 번 동일하게 판독됨' } });
+    assert.deepEqual(reviewPlanOf(s), { targets: [{ evaluatorId: 'a', vendorId: 'v1' }], skipped: [] }, JSON.stringify(reasons));
+  }
+});
+
+test('검수 일괄 확인: 합계 대조가 안 되거나 사람이 골라야 하는 열은 제외', () => {
+  assert.deepEqual(reviewWhy(aiRec(onlyBlank)), ['nocheck']);
+  assert.deepEqual(reviewWhy(blankRec()), ['nocheck']);
+  assert.deepEqual(reviewWhy(rec({ writtenTotal: 95 })), ['error']);
+  assert.deepEqual(reviewWhy(rec({ items: { c1: 70, c2: 24 } , writtenTotal: 94 })), ['error']);
+  assert.deepEqual(reviewWhy(rec({ items: { c1: '', c2: 40 } })), ['error']);
+  assert.deepEqual(reviewWhy(rec({ items: { c1: 54, c2: 0 }, writtenTotal: 54 })), ['zero']);
+  assert.deepEqual(reviewWhy(rec({ unreviewed: { c1: 'fix' } })), ['fix']);
+  assert.deepEqual(reviewWhy(rec({ unreviewed: { __ai: 'fix' }, review: { reasons: [{ code: 'reread-diff', key: 'c1' }], diffs: { c1: [54, 50] }, done: {} } })), ['diff']);
+  assert.deepEqual(reviewWhy(rec({ unreviewed: { __ai: 'fix' }, review: { reasons: [], diffs: {}, done: {} } }), { batch: { state: 'failed' } }), ['unread']);
+  assert.deepEqual(reviewWhy(rec({ grades: { c1: 'su' } })), ['error']);
+});
+
+test('검수 일괄 확인: 끝난 열과 문제없는 열은 대상도 제외 목록도 아니다', () => {
+  for (const p of [reviewPlanOf(rec()), reviewPlanOf(rec({ confirmed: true, unreviewed: { __ai: 'fix' } })), reviewPlanOf(rec({ unreviewed: { __ai: 'fix' } }), { excluded: { reason: '불참' } })]) {
+    assert.deepEqual(p, { targets: [], skipped: [] });
+  }
+});
+
+test('성명을 판독하지 않는 설정이면 성명 미확인으로 막지 않는다', () => {
+  const st = state([person('a', { realName: '', nameConfirmed: false })], { a: { v1: rec() } });
+  assert.deepEqual(types(st), ['name']);
+  assert.deepEqual(types({ ...st, namesRequired: false }), []);
+});

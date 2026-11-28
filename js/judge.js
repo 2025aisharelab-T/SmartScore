@@ -328,7 +328,7 @@
         !vendors.every(v => { const s = recordOf(state, ev, v); return s && s.confirmed; });
       if (unread) push('unread');
       else vendors.forEach(v => { const why = columnBlocker(recordOf(state, ev, v), criteria); if (why) push(why, v.id); });
-      if (!ev.nameConfirmed || !String(ev.realName || '').trim()) push('name');
+      if (state.namesRequired !== false && (!ev.nameConfirmed || !String(ev.realName || '').trim())) push('name');
     });
     return out;
   }
@@ -396,6 +396,35 @@
     return { targets, skipped };
   }
 
+  // 검수 화면 일괄 확인: 항목 합계가 적힌 총점과 맞는 열은 AI가 의심했어도 넣는다.
+  // 합계로 대조할 수 없는 열, 앱이 추정해 고친 값, 두 판독이 다른 칸은 사람이 하나씩 본다.
+  function reviewBulkPlan(state) {
+    const { evaluators, vendors, criteria } = state;
+    const targets = [], skipped = [];
+    evaluators.forEach(ev => {
+      if (ev.excluded || !ev.hasImage) return;
+      const unread = !!(ev.batch && UNREAD.has(ev.batch.state));
+      vendors.forEach(v => {
+        const s = recordOf(state, ev, v);
+        if (!s || s.confirmed) return;
+        const st = evaluateScoreStatus(s, criteria);
+        if (st.isValid && !unread) return;
+        const item = { evaluatorId: ev.id, vendorId: v.id };
+        const unrev = s.unreviewed || {};
+        const diffs = (s.review && s.review.diffs) || {};
+        let why = '';
+        if (unread) why = 'unread';
+        else if (st.statusType === 'zero') why = 'zero';
+        else if (st.statusType === 'totalBlank' || (st.statusType === 'unconfirmed' && !st.crossChecked)) why = 'nocheck';
+        else if (st.statusType !== 'unconfirmed') why = 'error';
+        else if (Object.keys(unrev).some(k => k !== '__ai' && unrev[k] === 'fix')) why = 'fix';
+        else if (Object.keys(diffs).length) why = 'diff';
+        if (why) skipped.push({ ...item, why }); else targets.push(item);
+      });
+    });
+    return { targets, skipped };
+  }
+
   function canConfirmColumn(s, criteria) {
     const st = evaluateScoreStatus(s, criteria);
     return !st.hasEmpty && !st.hasOverMax;
@@ -433,6 +462,6 @@
   }
 
   const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading,
-    applyReadingGrade, uncheckedReason, bulkConfirmPlan, collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
+    applyReadingGrade, uncheckedReason, bulkConfirmPlan, reviewBulkPlan, collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

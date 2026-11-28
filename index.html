@@ -312,7 +312,17 @@
                 <input type="number" id="evaluatorCountInput" min="3" max="15" step="1" inputmode="numeric" aria-label="평가위원 명수" onchange="setEvaluatorCount(this.value)" class="flex-1 min-w-0 text-center bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-2 py-2 text-xs font-mono font-bold text-white outline-none transition" />
                 <button type="button" onclick="setEvaluatorCount(AppState.evaluators.length + 1)" id="btnCountPlus" aria-label="평가위원 1명 늘리기" class="w-11 py-2 rounded-xl text-sm font-black border bg-slate-950 text-slate-200 border-slate-700 hover:border-indigo-500 transition">+</button>
               </div>
-              <p class="text-[10px] text-slate-500">3~15명. 줄이면 뒤쪽 위원부터 빠지며, 등록된 평가표가 있으면 먼저 확인합니다.</p>
+              <p class="text-[10px] text-slate-500">3~15명. 줄이면 뒤쪽 위원부터 빠지며, 등록된 평가표가 있으면 먼저 확인합니다. Step 2의 위원 칸에서도 +, −로 바꿀 수 있습니다.</p>
+            </div>
+
+            <!-- Evaluator name: read from the sheet, or keep the defaults (평가위원 A …) -->
+            <div class="space-y-2 pt-2 border-t border-slate-800">
+              <label for="settingReadNames" class="text-xs font-medium text-slate-300">평가위원 성명</label>
+              <select id="settingReadNames" onchange="setReadNames(this.value === 'read')" class="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-2 py-2 text-xs text-white outline-none transition">
+                <option value="read">평가표에서 판독하고 확인</option>
+                <option value="default">판독하지 않음 (평가위원 A, B … 기본값 사용)</option>
+              </select>
+              <p class="text-[10px] text-slate-500">기본값을 쓰면 성명을 읽거나 확인하지 않고 '평가위원 A'처럼 표시하며, 성명 확인 없이 결과를 내보낼 수 있습니다.</p>
             </div>
           </div>
         </div>
@@ -914,6 +924,7 @@
     <div class="w-full max-w-2xl max-h-[96vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl p-3 sm:p-4 gap-3">
       <div class="flex items-start justify-between gap-2">
         <h3 id="reviewTitle" class="text-sm font-bold text-white min-w-0" style="overflow-wrap:anywhere"></h3>
+        <button onclick="confirmReviewBulk()" id="btnReviewBulk" class="hidden ml-auto px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black whitespace-nowrap">일괄 확인</button>
         <button onclick="closeReview()" id="btnReviewClose" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold whitespace-nowrap">닫기</button>
       </div>
       <div id="reviewBody" class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-3"></div>
@@ -2958,11 +2969,13 @@ JSON 형식:
     // 판정 결과를 점수 기록으로 옮긴다. 값은 첫 판독 그대로이며 앱이 고치지 않는다.
     function applyJudgedSheet(ev, judged) {
       const parsed = judged.parsed;
-      ev.realName = String(parsed.name || '').replace(/[^가-힣A-Za-z\s]/g, '').trim();
-      ev.affiliation = String(parsed.affiliation || '').trim();
-      ev.position = String(parsed.position || '').trim();
-      ev.mappedName = ev.realName ? `평가위원 ${ev.code} (${ev.realName})` : `평가위원 ${ev.code}`;
-      ev.nameConfirmed = false;                       // 성명은 대조할 근거가 없어 항상 사람이 확인한다
+      if (namesRequired()) {
+        ev.realName = String(parsed.name || '').replace(/[^가-힣A-Za-z\s]/g, '').trim();
+        ev.affiliation = String(parsed.affiliation || '').trim();
+        ev.position = String(parsed.position || '').trim();
+        ev.mappedName = ev.realName ? `평가위원 ${ev.code} (${ev.realName})` : `평가위원 ${ev.code}`;
+        ev.nameConfirmed = false;                     // 성명은 대조할 근거가 없어 항상 사람이 확인한다
+      }                                               // 기본값 설정이면 성명을 읽지 않고 '평가위원 A' 등을 그대로 쓴다
       AppState.scores[ev.id] = {};
       judged.columns.forEach(col => {
         const s = newScoreRecord();
@@ -3367,6 +3380,7 @@ ${vendorsPrompt}
       document.getElementById('settingMaxScore').value = AppState.settings.maxScore;
       document.getElementById('settingDecimalPlaces').value = AppState.settings.decimalPlaces;
       setEvaluatorCount(AppState.settings.evaluatorCount, false);
+      document.getElementById('settingReadNames').value = namesRequired() ? 'read' : 'default';
 
       renderVendorList();
       renderCriteriaList();
@@ -3529,6 +3543,60 @@ rubric이 없으면 null로 두세요.`;
     }
 
     // Keeps already-registered sheets when the count changes.
+    // 성명을 평가표에서 읽고 사람이 확인할지(기본), 판독 없이 '평가위원 A' 등 기본값을 쓸지
+    function namesRequired() { return AppState.settings.readNames !== false; }
+    function setReadNames(on) {
+      if (guardBatchRunning()) { renderStep1(); return; }
+      AppState.settings.readNames = !!on;
+      saveAppState();
+      updateReviewButtons();
+      showToast('평가위원 성명 설정 변경', on ? '성명을 평가표에서 읽고, 결과를 내보내기 전에 확인합니다.' : "성명을 읽지 않고 '평가위원 A' 등 기본값을 씁니다. 이미 입력한 성명은 그대로 둡니다.", 5000);
+    }
+
+    // Step 2 위원 칸의 [+]
+    async function addEvaluatorSlot() {
+      if (guardBatchStart() || AppState.evaluators.length >= EVALUATOR_MAX) return;
+      setEvaluatorCount(AppState.evaluators.length + 1);
+      await renderStep2();
+    }
+
+    // Step 2 위원 칸의 [−]. 뒤의 위원은 한 칸씩 당겨져 이름(코드)이 바뀌고, 사진·점수·성명도 함께 옮긴다.
+    async function removeEvaluatorSlot(evId) {
+      if (guardBatchStart()) return;
+      const list = AppState.evaluators, idx = list.findIndex(e => e.id === evId);
+      if (idx < 0 || list.length <= EVALUATOR_MIN) return;
+      const ev = list[idx], moved = list.slice(idx + 1);
+      const used = ev.hasImage || !!String(ev.realName || '').trim() || slotIsUsed(ev) || !!ev.excluded;
+      const message = `평가위원 ${ev.code}을(를) 삭제합니다.${used ? ' 등록된 평가표·점수·성명·제외 기록이 함께 삭제됩니다.' : ''}`
+        + (moved.length ? `\n\n뒤의 위원은 한 칸씩 당겨집니다: ${moved.map((e, i) => `${e.code}→${EVALUATOR_SLOT_CODES[idx + i]}`).join(', ')}` : '');
+      if (!confirm(message)) return;
+      await deleteImageFromDB(ev.id);
+      delete AppState.scores[ev.id];
+      delete cropCache[ev.id];
+      list.splice(idx, 1);
+      let lostImage = '';
+      for (let i = idx; i < list.length; i++) {                       // 앞에서부터: 새 id 는 바로 앞에서 비운 자리다
+        const e = list[i], oldId = e.id, code = EVALUATOR_SLOT_CODES[i], newId = `eval-${code}`;
+        const rec = await getImageFromDB(oldId);
+        if (rec) {
+          if (await saveImageToDB(newId, rec.fullImage, rec.nameCrop, rec.cellCrops || {})) await deleteImageFromDB(oldId);
+          else lostImage = code;
+        }
+        AppState.scores[newId] = AppState.scores[oldId] || {};
+        delete AppState.scores[oldId];
+        delete cropCache[oldId];
+        delete cropCache[newId];
+        if (AppState.activeEvaluatorId === oldId) AppState.activeEvaluatorId = newId;
+        Object.assign(e, { id: newId, code, defaultName: `평가위원 ${code}`, mappedName: e.realName ? `평가위원 ${code} (${e.realName})` : `평가위원 ${code}` });
+      }
+      AppState.settings.evaluatorCount = list.length;
+      ensureActiveSelection();
+      saveAppState();
+      setEvaluatorCount(list.length, false);
+      await renderStep2();
+      showToast(`평가위원 ${ev.code} 삭제`, lostImage ? `⚠️ 평가위원 ${lostImage}의 사진을 옮기지 못했습니다(저장 공간 확인). 사진을 다시 등록해 주세요.` : `${list.length}명이 되었습니다.`, lostImage ? 9000 : 4000);
+    }
+
     function createEvaluator(code) {
       return { id: `eval-${code}`, code, defaultName: `평가위원 ${code}`, realName: '', mappedName: `평가위원 ${code}`, hasImage: false, capturedAt: null };
     }
@@ -3789,7 +3857,7 @@ rubric이 없으면 null로 두세요.`;
           colorClasses = 'bg-slate-900 text-slate-200 border-slate-700 hover:border-emerald-500/50';
         }
 
-        btn.className = `p-2.5 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 ${colorClasses}`;
+        btn.className = `w-full h-full min-h-[64px] p-2.5 rounded-xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 ${colorClasses}`;
 
         btn.innerHTML = `
           <div class="flex items-center gap-1">
@@ -3800,8 +3868,29 @@ rubric이 없으면 null로 두세요.`;
             ${ev.excluded ? '제외' : [batchSlotLabel(ev), ev.realName ? esc(ev.realName) : ''].filter(Boolean).join(' · ') || (isUnregistered ? '미등록' : '스캔완료')}
           </span>
         `;
-        container.appendChild(btn);
+        const cell = document.createElement('div');
+        cell.className = 'relative';
+        cell.appendChild(btn);
+        if (AppState.evaluators.length > EVALUATOR_MIN) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.textContent = '−';
+          del.title = del.ariaLabel = `평가위원 ${ev.code} 삭제`;
+          del.className = 'absolute top-1 right-1 w-5 h-5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-600 text-[13px] leading-none font-black flex items-center justify-center hover:bg-rose-600 hover:text-white transition';
+          del.onclick = () => removeEvaluatorSlot(ev.id);
+          cell.appendChild(del);
+        }
+        container.appendChild(cell);
       });
+      if (AppState.evaluators.length < EVALUATOR_MAX) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.title = '평가위원 추가';
+        add.className = 'min-h-[64px] rounded-xl border-2 border-dashed border-slate-600 text-slate-400 flex flex-col items-center justify-center gap-0.5 hover:border-emerald-500 hover:text-emerald-300 transition';
+        add.innerHTML = `<span class="text-2xl font-black leading-none">+</span><span class="text-[10px] font-bold">평가위원 ${EVALUATOR_SLOT_CODES[AppState.evaluators.length]} 추가</span>`;
+        add.onclick = addEvaluatorSlot;
+        container.appendChild(add);
+      }
       renderBatchStatus();
       updateReviewButtons();
     }
@@ -4449,10 +4538,10 @@ rubric이 없으면 null로 두세요.`;
     let nameView = null;          // 지금 그려진 성명 화면 { token, rows: [{ evaluatorId, signature, shown }] }
 
     function judgeState() {
-      return { evaluators: AppState.evaluators, scores: AppState.scores, vendors: AppState.settings.vendors, criteria: AppState.settings.criteria };
+      return { evaluators: AppState.evaluators, scores: AppState.scores, vendors: AppState.settings.vendors, criteria: AppState.settings.criteria, namesRequired: namesRequired() };
     }
     const nameIsConfirmed = ev => !!(ev.nameConfirmed && String(ev.realName || '').trim());
-    const nameTargets = () => AppState.evaluators.filter(e => e.hasImage && !e.excluded);
+    const nameTargets = () => namesRequired() ? AppState.evaluators.filter(e => e.hasImage && !e.excluded) : [];
 
     function updateReviewButtons() {
       const n = SSJudge.buildReviewQueue(judgeState()).length;
@@ -4461,13 +4550,19 @@ rubric이 없으면 null로 두세요.`;
       const bulkCount = SSJudge.bulkConfirmPlan(judgeState()).targets.length;
       const bulkButton = document.getElementById('btnBulkConfirm');
       if (bulkButton) { bulkButton.textContent = `일괄 확인 ${bulkCount}건`; bulkButton.disabled = !bulkCount; }
+      const reviewBulk = document.getElementById('btnReviewBulk');
+      if (reviewBulk) {
+        const k = SSJudge.reviewBulkPlan(judgeState()).targets.length;
+        reviewBulk.textContent = `합계 일치 ${k}건 일괄 확인`;
+        reviewBulk.classList.toggle('hidden', reviewMode !== 'items' || !k);
+      }
       const targets = nameTargets(), left = targets.filter(e => !nameIsConfirmed(e)).length;
       const label = left ? `성명 확인 ${left}명` : targets.length ? '성명 확인 완료' : '성명 확인';
-      ['btnOpenNameReview', 'btnNameStep2'].forEach(btnId => { const nb = document.getElementById(btnId); if (nb) nb.textContent = label; });
+      ['btnOpenNameReview', 'btnNameStep2'].forEach(btnId => { const nb = document.getElementById(btnId); if (nb) { nb.textContent = label; nb.classList.toggle('hidden', !namesRequired()); } });
       // Step 2 의 성명 입력란 옆 [확인]: 등록한 위원의 성명이 아직 미확인일 때만 보인다.
       const active = AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId);
       const slotBtn = document.getElementById('btnConfirmSlotName');
-      if (slotBtn) slotBtn.classList.toggle('hidden', !(active && active.hasImage && !active.excluded && String(active.realName || '').trim() && !nameIsConfirmed(active)));
+      if (slotBtn) slotBtn.classList.toggle('hidden', !namesRequired() || !(active && active.hasImage && !active.excluded && String(active.realName || '').trim() && !nameIsConfirmed(active)));
     }
 
     function confirmActiveSlotName() {
@@ -4497,6 +4592,7 @@ rubric이 없으면 null로 두세요.`;
       document.getElementById('reviewTitle').textContent = mode === 'names' ? '평가위원 성명 확인' : '검수 항목';
       document.getElementById('reviewBody').innerHTML = '<p class="text-xs text-slate-400">불러오는 중...</p>';
       document.getElementById('reviewModal').classList.remove('hidden');
+      updateReviewButtons();
     }
     function openReview() {
       showReviewModal('items');
@@ -5845,6 +5941,32 @@ rubric이 없으면 null로 두세요.`;
       });
       renderStep3();
       showToast(`${targets.length}개 열 확인 완료`, skippedText ? `남은 항목: ${skippedText}` : '일괄 확인 대상을 모두 처리했습니다.', 6000);
+    }
+
+    const REVIEW_BULK_SKIP_LABEL = { nocheck: '합계 대조 불가(합계란 공란 등)', fix: '앱이 추정한 값', diff: '두 판독이 다른 칸', zero: '0점', unread: '판독 대기·실패 시트', error: '오류(빈칸·초과·불일치·등급)' };
+
+    // 검수 화면 일괄 확인: 항목 합계와 적힌 총점이 맞는 열만. 확인창에서 열마다 점수를 보여주고, 사람이 승인해야 저장한다.
+    function confirmReviewBulk() {
+      if (guardBatchRunning()) return;
+      const { targets, skipped } = SSJudge.reviewBulkPlan(judgeState());
+      const counts = Object.keys(REVIEW_BULK_SKIP_LABEL).map(why => [why, skipped.filter(x => x.why === why).length]).filter(([, n]) => n);
+      const skippedText = counts.map(([why, n]) => `${REVIEW_BULK_SKIP_LABEL[why]} ${n}건`).join(', ');
+      if (!targets.length) { showToast('일괄 확인할 열이 없습니다', skippedText ? `하나씩 확인해 주세요: ${skippedText}` : '모두 확인되었습니다.', 7000); return; }
+      const records = targets.map(t => ({ ev: AppState.evaluators.find(e => e.id === t.evaluatorId), v: AppState.settings.vendors.find(v => v.id === t.vendorId), s: AppState.scores[t.evaluatorId][t.vendorId] }));
+      const lines = records.map(({ ev, v, s }) => {
+        const st = evaluateScoreStatus(s, AppState.settings.criteria);
+        const cells = AppState.settings.criteria.map(c => s.items[c.id]).join('+');
+        return `평가위원 ${ev.code} ${v.code}: ${cells} = ${st.calculatedSum}점 (적힌 총점 ${s.writtenTotal})`;
+      });
+      if (!confirm(`항목 합계와 적힌 총점이 일치하는 ${targets.length}개 열을 확인 처리합니다.\nAI가 의심한 열도 포함되니, 원본과 대조했으면 확인을 누르세요.\n\n${lines.join('\n')}${skippedText ? `\n\n제외(하나씩 확인): ${skippedText}` : ''}`)) return;
+      records.forEach(({ s }) => {
+        SSJudge.confirmColumn(s);
+        s.logs = [...(s.logs || []), `${CONFIRMED_LOG} (검수 화면 일괄 확인, 합계 일치)`];
+        recordHumanInput(s, false);
+      });
+      saveAppState();
+      showToast(`${targets.length}개 열 확인 완료`, skippedText ? `남은 항목: ${skippedText}` : '합계가 맞는 열을 모두 처리했습니다.', 6000);
+      if (reviewOpen() && reviewMode === 'items') { reviewIndex = 0; reviewCursor = null; renderReview(); } else updateReviewButtons();
     }
 
     function reInspectCurrentVendor() {
