@@ -30,8 +30,7 @@
     };
   </script>
 
-  <!-- Tesseract.js (WASM On-Device OCR) -->
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Tesseract.js (WASM On-Device OCR) is loaded on first use: see loadTesseractScript(). -->
 
   <!-- html2pdf.js (Korean-compatible A4 PDF Generation) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -1739,16 +1738,29 @@
     let tesseractWorkerPromise = null;
     let ocrQueue = Promise.resolve();
 
+    // 외부 통신은 판독할 때만 한다: 글자 인식 라이브러리는 처음 판독할 때 내려받는다.
+    const TESSERACT_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    let tesseractScriptPromise = null;
+    function loadTesseractScript() {
+      if (typeof Tesseract !== 'undefined') return Promise.resolve(true);
+      if (!tesseractScriptPromise) tesseractScriptPromise = new Promise(resolve => {
+        const s = document.createElement('script');
+        s.src = TESSERACT_SRC;
+        s.async = true;
+        s.onload = () => resolve(typeof Tesseract !== 'undefined');
+        s.onerror = () => { s.remove(); tesseractScriptPromise = null; resolve(false); };   // 다음 판독 때 다시 시도
+        document.head.appendChild(s);
+      });
+      return tesseractScriptPromise;
+    }
+
     // Returns a promise for the shared worker (or null when the library is unavailable).
     function initTesseractWorker() {
       if (tesseractWorkerPromise) return tesseractWorkerPromise;
-      if (typeof Tesseract === 'undefined') return Promise.resolve(null);
-      tesseractWorkerPromise = Tesseract.createWorker(['kor', 'eng'], 1, { logger: () => {} })
-        .catch(err => {
-          console.warn('Tesseract WASM worker init failed:', err);
-          tesseractWorkerPromise = null;
-          return null;
-        });
+      tesseractWorkerPromise = loadTesseractScript()
+        .then(ok => ok ? Tesseract.createWorker(['kor', 'eng'], 1, { logger: () => {} }) : null)
+        .catch(err => { console.warn('Tesseract WASM worker init failed:', err); return null; })
+        .then(worker => { if (!worker) tesseractWorkerPromise = null; return worker; });
       return tesseractWorkerPromise;
     }
 
@@ -7366,7 +7378,6 @@ rubric이 없으면 null로 두세요.`;
         showToast('작업 상태가 100% 안전하게 복원되었습니다.', '새로고침 방어로 이전 설정과 점수가 보존되었습니다.');
       }
 
-      initTesseractWorker();
       registerOfflineSupport();
     });
 
