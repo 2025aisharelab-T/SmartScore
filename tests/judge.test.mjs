@@ -567,3 +567,52 @@ test('원본과 합산 예시값을 확인하면 해결되고 일반 검수완�
   assert.equal(st.statusLabel, '합산값 확인 (합계란 공란)');
   assert.equal(s.writtenTotal, '');
 });
+
+// ---- Step 3 일괄 확인 대상 ----
+const blankRec = (over = {}) => rec({ writtenTotal: '', totalBlank: true, ...over });
+const aiRec = (reasons, over = {}, note = '') => blankRec({ unreviewed: { __ai: 'fix' }, review: { reasons, diffs: {}, done: {}, note }, ...over });
+const onlyBlank = [{ code: 'incomplete', key: '__total' }];
+const planOf = (s, ev = {}) => J.bulkConfirmPlan(state([person('a', ev)], { a: { v1: s } }));
+const included = (s, ev) => planOf(s, ev).targets.length === 1;
+const skippedWhy = (s, ev) => planOf(s, ev).skipped.map(x => x.why);
+
+test('일괄 확인: 합계란 공란과 단순 확인필요는 포함', () => {
+  assert.equal(included(blankRec()), true);
+  assert.equal(included(rec({ writtenTotal: 94, unreviewed: { __ai: 'fix' }, review: { reasons: onlyBlank, diffs: {}, done: {} } })), false);
+  assert.equal(included(aiRec(onlyBlank)), true);
+  // 수/우 규칙이 없는 양식: AI의 의심이 아니라 사람 확인만 필요하다.
+  const noRubric = [{ code: 'norubric', key: null }];
+  assert.equal(included(rec({ unreviewed: { __ai: 'fix' }, review: { reasons: noRubric, diffs: {}, done: {} } })), true);
+  assert.equal(included(aiRec([...onlyBlank, ...noRubric])), true);
+  assert.equal(included(aiRec(onlyBlank, {}, '두 번 동일하게 판독됨. 원본의 기재 오류인지 확인')), true);
+});
+
+test('일괄 확인: AI가 의심한 열과 앱 추정값은 제외', () => {
+  const suspects = [
+    aiRec([...onlyBlank, { code: 'grade', key: 'c1' }]),
+    aiRec([...onlyBlank, { code: 'reread-diff', key: 'c1' }]),
+    aiRec([...onlyBlank, { code: 'column', key: null }]),
+    aiRec([{ code: 'ai-diff', key: null }]),
+    aiRec([]),
+    aiRec(onlyBlank, {}, '재판독 실패: 한도 초과'),
+    blankRec({ unreviewed: { __ai: 'fix' } }),
+    blankRec({ unreviewed: { c1: 'fix' } })
+  ];
+  for (const s of suspects) assert.deepEqual(skippedWhy(s), ['suspect'], JSON.stringify(s));
+});
+
+test('일괄 확인: 0점·판독 실패·오류 열은 제외하고 사유를 알려준다', () => {
+  assert.deepEqual(skippedWhy(blankRec({ items: { c1: 0, c2: 40 } })), ['zero']);
+  assert.deepEqual(skippedWhy(blankRec(), { batch: { state: 'failed' } }), ['unread']);
+  for (const state of ['queued', 'reading']) assert.deepEqual(skippedWhy(blankRec(), { batch: { state } }), ['unread']);
+  assert.deepEqual(skippedWhy(blankRec({ items: { c1: '', c2: 40 } })), ['error']);
+  assert.deepEqual(skippedWhy(blankRec({ items: { c1: 70, c2: 40 } })), ['error']);
+  assert.deepEqual(skippedWhy(rec({ writtenTotal: 95 })), ['error']);
+  assert.deepEqual(skippedWhy(blankRec({ grades: { c1: 'su' } })), ['error']);
+});
+
+test('일괄 확인: 이미 끝난 열, 미등록·제외 위원은 대상도 제외 목록도 아니다', () => {
+  for (const p of [planOf(rec()), planOf(blankRec({ confirmed: true })), planOf(blankRec(), { hasImage: false }), planOf(blankRec(), { excluded: { reason: '불참' } })]) {
+    assert.deepEqual(p, { targets: [], skipped: [] });
+  }
+});

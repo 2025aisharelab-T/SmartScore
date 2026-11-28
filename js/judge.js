@@ -360,6 +360,42 @@
     return out;
   }
 
+  // 일괄 확인에 넣을 수 있는 열: 합계란 공란, 또는 AI의 의심 없이 사람 확인만 남은 열.
+  // 의심 사유가 '총점을 못 읽음(공란)'이나 '수/우 규칙 없음' 말고 하나라도 있으면 하나씩 확인한다.
+  function isSuspectColumn(s) {
+    const unrev = s.unreviewed || {};
+    if (Object.keys(unrev).some(k => k !== '__ai' && unrev[k] === 'fix')) return true;   // 앱이 추정해 고친 값
+    if (!unrev.__ai) return false;
+    const review = s.review;
+    if (!review || !review.reasons || !review.reasons.length) return true;
+    if (String(review.note || '').startsWith('재판독 실패')) return true;
+    const blankPaperTotal = r => r.code === 'incomplete' && r.key === TOTAL && !!s.totalBlank;
+    return !review.reasons.every(r => r.code === 'norubric' || blankPaperTotal(r));
+  }
+
+  function bulkConfirmPlan(state) {
+    const { evaluators, vendors, criteria } = state;
+    const targets = [], skipped = [];
+    evaluators.forEach(ev => {
+      if (ev.excluded || !ev.hasImage) return;
+      vendors.forEach(v => {
+        const s = recordOf(state, ev, v);
+        if (!s || s.confirmed) return;
+        const st = evaluateScoreStatus(s, criteria);
+        const unread = !!(ev.batch && UNREAD.has(ev.batch.state));
+        if (st.isValid && !unread) return;
+        const item = { evaluatorId: ev.id, vendorId: v.id };
+        const skip = why => skipped.push({ ...item, why });
+        if (unread) skip('unread');
+        else if (st.statusType === 'zero') skip('zero');
+        else if (st.statusType !== 'totalBlank' && st.statusType !== 'unconfirmed') skip('error');
+        else if (isSuspectColumn(s)) skip('suspect');
+        else targets.push(item);
+      });
+    });
+    return { targets, skipped };
+  }
+
   function canConfirmColumn(s, criteria) {
     const st = evaluateScoreStatus(s, criteria);
     return !st.hasEmpty && !st.hasOverMax;
@@ -397,6 +433,6 @@
   }
 
   const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading,
-    applyReadingGrade, uncheckedReason, collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
+    applyReadingGrade, uncheckedReason, bulkConfirmPlan, collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -530,7 +530,8 @@
           </div>
           <p class="text-xs text-slate-300 mt-1">개별 항목 합계와 표기 총점을 3단계로 검수합니다. 기계가 읽은 값은 합계가 맞거나 사람이 확인해야 확정되며, 미등록·불일치는 적색/주황색으로 경고합니다.</p>
         </div>
-        <div class="grid grid-cols-3 sm:flex sm:items-center gap-2 sm:self-auto">
+        <div class="grid grid-cols-3 sm:flex sm:flex-wrap sm:justify-end sm:items-center gap-2 sm:self-auto">
+          <button onclick="confirmAllColumns()" id="btnBulkConfirm" class="col-span-3 px-2 sm:px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] sm:text-xs font-black whitespace-nowrap disabled:opacity-40 disabled:cursor-default">일괄 확인</button>
           <button onclick="openReview()" id="btnOpenReview" class="px-2 sm:px-3 py-2.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] sm:text-xs font-black whitespace-nowrap disabled:cursor-default">확인 필요 검수</button>
           <button onclick="openNameReview()" id="btnOpenNameReview" class="px-2 sm:px-3 py-2.5 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 text-[11px] sm:text-xs font-bold whitespace-nowrap">성명 확인</button>
           <button onclick="runAiBatchInspectionForAll()" class="flex items-center justify-center gap-1.5 px-2 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 text-white text-[11px] sm:text-xs font-bold whitespace-nowrap shadow-md shadow-purple-600/30 active:scale-95 transition" title="저장된 원본 사진을 AI가 다시 읽어 화면 입력값과 비교합니다">
@@ -589,7 +590,7 @@
       <!-- Vendor Selector Tabs for Active Evaluator (phone: tabs grid on top, actions below) -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div id="step3VendorTabs" class="grid grid-cols-2 min-[480px]:grid-cols-3 sm:flex sm:flex-wrap gap-2">
-          <!-- Dynamic Vendor Tab Pills (1번 제안사, 2번 제안사 …) -->
+          <!-- Dynamic Vendor Tab Pills (A사, B사 …) -->
         </div>
         <div class="grid grid-cols-2 sm:flex items-center gap-1.5 flex-shrink-0">
           <button onclick="runAiInspectionForActiveVendor()" class="flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl bg-purple-950/70 hover:bg-purple-900 text-purple-200 border border-purple-500/50 text-xs font-bold whitespace-nowrap active:scale-95 transition" title="저장된 원본 사진을 AI가 다시 읽어 이 제안사의 화면 입력값과 비교합니다">
@@ -1192,8 +1193,8 @@
       decimalPlaces: 1,
       evaluatorCount: 7,
       vendors: [
-        { id: 'v-1', name: '1번 제안사', code: '①' },
-        { id: 'v-2', name: '2번 제안사', code: '②' }
+        { id: 'v-1', name: 'A사', code: '①' },
+        { id: 'v-2', name: 'B사', code: '②' }
       ],
       criteria: [
         { id: 'crit-1', name: '배치계획 (접근성을 고려한 배치계획)', maxScore: 20, rubric: { su: 20, woo: 18 } },
@@ -1210,9 +1211,10 @@
 
     // Sample form preset: criteria, max scores and 수/우 grade values ONLY.
     // (No evaluator answers are built in — scores always come from the photographed sheets.)
-    // Vendors are numbered, not sample companies: ① 1번 제안사, ② 2번 제안사, ③ 3번 제안사 …
+    // Vendors are lettered, not sample companies: ① A사, ② B사, ③ C사 …  (①②③ is the column marker printed on the paper)
     const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
-    const LEGACY_SAMPLE_VENDOR = /^(\(샘플\)\s*)?\(주\)(에이아이솔루션|클라우드시스템|데이터인사이트)$|^[①-⑳]번 제안사$|^[A-Z]사$/;
+    const LEGACY_SAMPLE_VENDOR = /^(\(샘플\)\s*)?\(주\)(에이아이솔루션|클라우드시스템|데이터인사이트)$|^([①-⑳]|\d+)번 제안사$/;
+    const vendorLetterName = i => `${i >= 0 && i < 26 ? String.fromCharCode(65 + i) : i + 1}사`;
 
     const BUCHEON_PRESET = {
       projectName: '(샘플) 제안서 기술평가',
@@ -1220,8 +1222,8 @@
       decimalPlaces: 1,
       evaluatorCount: 7,
       vendors: [
-        { id: 'v-1', name: '1번 제안사', code: '①' },
-        { id: 'v-2', name: '2번 제안사', code: '②' }
+        { id: 'v-1', name: 'A사', code: '①' },
+        { id: 'v-2', name: 'B사', code: '②' }
       ],
       criteria: [
         { id: 'crit-1', name: '배치계획 (접근성을 고려한 배치계획)', maxScore: 20, rubric: { su: 20, woo: 18 } },
@@ -2155,7 +2157,7 @@
           const inner = lines.slice(1, -1).sort((a, b) => b.f - a.f).slice(0, need - 2).sort((a, b) => a.y - b.y);
           lines = [lines[0], ...inner, lines[lines.length - 1]];
         }
-        return { ok: true, s, W, H, g, vLines, hLines: lines.map(l => l.y) };
+        return { ok: true, s, W, H, g, m, vLines, hLines: lines.map(l => l.y) };
       }
 
       function detect(canvas, nCrit) {
@@ -2177,6 +2179,39 @@
      * Page-frame lines near the image border are ignored. The table has no right border line, so the last
      * vendor column is as wide as the previous one.
      */
+    // Ink share (adaptive ink mask, so light pencil counts too) of the criteria rows between two x positions (canvas px).
+    // Used to tell a vendor column with handwriting from an empty column such as 비고.
+    // Only the inside of each cell counts: the row lines cross every column, empty ones too.
+    function columnInk(r, hs, nCrit, xa, xb) {
+      const s = r.s, ax = xa / s, bx = xb / s, mh = Math.max(3, (bx - ax) * 0.12);
+      const x0 = Math.max(0, Math.round(ax + mh)), x1 = Math.min(r.W, Math.round(bx - mh));
+      let dark = 0, n = 0;
+      for (let k = 0; k < nCrit; k++) {
+        const ay = hs[1 + k] / s, by = hs[2 + k] / s, mv = Math.max(3, (by - ay) * 0.12);
+        const y0 = Math.max(0, Math.round(ay + mv)), y1 = Math.min(r.H, Math.round(by - mv));
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { n++; dark += r.m[y * r.W + x]; }
+      }
+      return n ? dark / n : 0;
+    }
+    const COLUMN_EMPTY_INK = 0.004, COLUMN_EVEN = 0.06;
+    const columnsEmpty = (r, hs, nCrit, bounds) => bounds.slice(0, -1).filter((x, i) => columnInk(r, hs, nCrit, x, bounds[i + 1]) < COLUMN_EMPTY_INK).length;
+
+    // Vendor columns = nVendor+1 consecutive lines, evenly spaced, with handwriting in every column.
+    // Skips columns of another width (항목명) and empty columns (비고). Ties keep the leftmost run.
+    function pickVendorBounds(r, vs, hs, nCrit, nVendor) {
+      let best = null;
+      for (let i = 0; i + nVendor < vs.length; i++) {
+        const b = vs.slice(i, i + nVendor + 1);
+        const w = b.slice(1).map((x, k) => x - b[k]);
+        const med = [...w].sort((a, c) => a - c)[w.length >> 1];
+        const dev = Math.max(...w.map(x => Math.abs(x - med) / med));
+        if (dev > COLUMN_EVEN) continue;
+        const empty = columnsEmpty(r, hs, nCrit, b);
+        if (!best || empty < best.empty || (empty === best.empty && dev < best.dev - 0.01)) best = { b, empty, dev };
+      }
+      return best && best.empty === 0 ? best.b : null;
+    }
+
     function buildSheetLocation(r, nCrit, nVendor) {
       if (!r.ok) return { ok: false, reason: r.reason };
       const s = r.s, edge = 12;
@@ -2184,18 +2219,26 @@
       let hs = r.hLines.filter(y => y > edge && y < r.H - edge).map(y => y * s);
       const need = (nCrit || 0) + 3;
 
-      if (vs.length < nVendor + 2) return { ok: false, reason: `세로 구분선 ${vs.length}개 (제안사 ${nVendor}곳 기준 ${nVendor + 2}개 필요)` };
-      if (vs.length > nVendor + 3) return { ok: false, reason: `세로 구분선 ${vs.length}개 — 설정된 제안사 수(${nVendor})와 표의 열 수가 맞지 않습니다.` };
+      if (vs.length < nVendor + 1) return { ok: false, reason: `세로 구분선 ${vs.length}개 (제안사 ${nVendor}곳 기준 ${nVendor + 1}개 이상 필요)` };
       if (nCrit > 0 && hs.length < need) return { ok: false, reason: `가로 구분선 ${hs.length}개 (평가항목 ${nCrit}개 기준 ${need}개 필요)` };
       if (nCrit > 0) hs = hs.slice(0, need);
 
-      const hasRight = vs.length >= nVendor + 3;
-      const startIdx = vs.length - nVendor - (hasRight ? 1 : 0);
-      const bounds = vs.slice(startIdx, startIdx + nVendor + (hasRight ? 1 : 0));
-      if (!hasRight) {
-        const w = bounds.length > 1 ? bounds[bounds.length - 1] - bounds[bounds.length - 2] : Math.min(r.aligned.width * 0.2, r.aligned.width - bounds[0] - edge * s);
-        bounds.push(bounds[bounds.length - 1] + w);
+      // Layout the app always assumed: the vendor columns are the last ones; without a right border line the last
+      // vendor column is as wide as the previous one. Kept whenever every column it picks holds handwriting.
+      let bounds = null;
+      if (vs.length === nVendor + 2 || vs.length === nVendor + 3) {
+        const hasRight = vs.length === nVendor + 3;
+        const startIdx = vs.length - nVendor - (hasRight ? 1 : 0);
+        bounds = vs.slice(startIdx, startIdx + nVendor + (hasRight ? 1 : 0));
+        if (!hasRight) {
+          const w = bounds.length > 1 ? bounds[bounds.length - 1] - bounds[bounds.length - 2] : Math.min(r.aligned.width * 0.2, r.aligned.width - bounds[0] - edge * s);
+          bounds.push(bounds[bounds.length - 1] + w);
+        }
       }
+      // A 비고 column after the vendors, or border lines lost at the photo edge, break that assumption: an empty column
+      // in the guess means the guess took the wrong columns.
+      if (nCrit > 0 && (!bounds || columnsEmpty(r, hs, nCrit, bounds) > 0)) bounds = pickVendorBounds(r, vs, hs, nCrit, nVendor) || bounds;
+      if (!bounds) return { ok: false, reason: `세로 구분선 ${vs.length}개 — 설정된 제안사 수(${nVendor})와 표의 열 수가 맞지 않습니다.` };
 
       // Orientation: the header row is a grey band, so it is darker than the first criteria row below it.
       // (The line pattern is symmetric, so an upside-down table would otherwise look valid.)
@@ -2330,38 +2373,6 @@
       vendors.forEach((v, vi) => {
         criteria.forEach((c, k) => { crops[`${v.id}|${c.id}`] = canvasToJpeg(cropRectCanvas(loc.aligned, sheetCellRect(loc, vi, k))); });
         crops[`${v.id}|__total`] = canvasToJpeg(cropRectCanvas(loc.aligned, sheetCellRect(loc, vi, 'total')));
-      });
-      return crops;
-    }
-
-    // Cell crops from the cell positions Gemini reports (0–1000 normalized [ymin, xmin, ymax, xmax]). Used when the
-    // local grid detector could not find the table in the photo (tilted / perspective phone shots), so the
-    // handwriting is still shown next to each AI-read value. Implausible boxes are skipped, never guessed.
-    function makeAiCellCrops(canvas, parsed) {
-      const crops = {};
-      const criteria = AppState.settings.criteria, vendors = AppState.settings.vendors;
-      const list = parsed && Array.isArray(parsed.vendors) ? parsed.vendors : [];
-      const W = canvas.width, H = canvas.height;
-      const toRect = (b) => {
-        if (!Array.isArray(b) || b.length !== 4 || b.some(n => typeof n !== 'number' || !isFinite(n))) return null;
-        let [y0, x0, y1, x1] = b;
-        if (y1 < y0) [y0, y1] = [y1, y0];
-        if (x1 < x0) [x0, x1] = [x1, x0];
-        y0 = Math.max(0, y0); x0 = Math.max(0, x0); y1 = Math.min(1000, y1); x1 = Math.min(1000, x1);
-        const w = x1 - x0, h = y1 - y0;
-        if (w < 4 || h < 4 || w > 600 || h > 350) return null;     // a score cell is a small part of the sheet
-        const padX = w * 0.12, padY = h * 0.15;
-        return { x: (x0 - padX) / 1000 * W, y: (y0 - padY) / 1000 * H, w: (w + 2 * padX) / 1000 * W, h: (h + 2 * padY) / 1000 * H };
-      };
-      vendors.forEach((v, idx) => {
-        const pV = SSJudge.matchColumns(vendors, list)[idx].data;
-        if (!pV) return;
-        criteria.forEach((c, k) => {
-          const r = toRect(Array.isArray(pV.boxes) ? pV.boxes[k] : null);
-          if (r) crops[`${v.id}|${c.id}`] = canvasToJpeg(cropRectCanvas(canvas, r));
-        });
-        const rt = toRect(pV.totalBox);
-        if (rt) crops[`${v.id}|__total`] = canvasToJpeg(cropRectCanvas(canvas, rt));
       });
       return crops;
     }
@@ -3552,24 +3563,24 @@ rubric이 없으면 null로 두세요.`;
       if (plus) plus.disabled = count >= EVALUATOR_MAX;
     }
 
-    // Old saved data may still hold the sample companies ("A사 / (샘플) (주)에이아이솔루션") or "①번 제안사":
-    // turn those (only those — names the user typed are kept) into the numbered defaults.
+    // Old saved data may still hold the sample companies, or the earlier numbered defaults ("1번 제안사"):
+    // turn those (only those — names the user typed are kept) into the lettered defaults.
     function migrateDefaultVendorNames(vendors) {
       vendors.forEach((v, i) => {
         const name = String(v.name || '').trim();
         const sampleCode = /^[A-Z]사$/.test(String(v.code || ''));
         if (LEGACY_SAMPLE_VENDOR.test(name) || (sampleCode && /\(샘플\)/.test(name))) {
-          v.code = CIRCLED[i] || `${i + 1}번`;
-          v.name = `${i + 1}번 제안사`;
+          if (sampleCode) v.code = CIRCLED[i] || `${i + 1}번`;
+          v.name = vendorLetterName(i);
         } else if (sampleCode) {
           v.code = CIRCLED[i] || `${i + 1}번`;
         }
       });
     }
 
-    // Short display label: "1번 제안사" (the circled code is only shown where a column marker is useful).
+    // Short display label: "A사" (the circled code is only shown where a column marker is useful).
     function vendorDisplayName(v) {
-      return String(v.name || '').trim() || `${(CIRCLED.indexOf(v.code) + 1) || ''}번 제안사`;
+      return String(v.name || '').trim() || vendorLetterName(Math.max(0, CIRCLED.indexOf(v.code)));
     }
 
     function renderVendorList() {
@@ -3594,6 +3605,13 @@ rubric이 없으면 null로 두세요.`;
       });
     }
 
+    function nextVendorName() {
+      const taken = new Set(AppState.settings.vendors.map(v => String(v.name || '').trim()));
+      let i = 0;
+      while (taken.has(vendorLetterName(i))) i++;
+      return vendorLetterName(i);
+    }
+
     function addVendorRow() {
       if (guardBatchRunning()) return;
       const idx = AppState.settings.vendors.length;
@@ -3603,7 +3621,7 @@ rubric이 없으면 null로 두세요.`;
       if (!code) code = `${idx + 1}번`;
       const newVendor = {
         id: `v-${Date.now()}`,
-        name: `${CIRCLED.indexOf(code) >= 0 ? CIRCLED.indexOf(code) + 1 : idx + 1}번 제안사`,
+        name: nextVendorName(),
         code
       };
       AppState.settings.vendors.push(newVendor);
@@ -3981,13 +3999,12 @@ rubric이 없으면 null로 두세요.`;
         AppState.scores[activeEv.id] = {};
         vendors.forEach(v => ensureScoreSlot(activeEv.id, v.id));
 
-        let engine = 'none', note = '', localRes = null, aiParsed = null;
+        let engine = 'none', note = '', localRes = null;
 
         if (hasGeminiKey() && AppState.aiEngine.autoOcr !== false) {
           try {
             setProgress('Gemini Vision AI 판독 중 (실패 항목이 있으면 한 번 더 읽습니다)...');
             const judged = await readSheetWithAi(fullJpeg);
-            aiParsed = judged.parsed;
             applyJudgedSheet(activeEv, judged);
             engine = 'gemini';
             if (judged.rereadError) note = `재판독 실패: ${judged.rereadError}`;
@@ -4003,11 +4020,10 @@ rubric이 없으면 null로 두세요.`;
         }
         if (!loc.ok) note = (note ? note + ' · ' : '') + `표 인식 실패(${loc.reason})`;
 
-        // Crops from the detected grid; if the grid was not found, from the cell positions the AI reported.
-        let cellCrops = prep.cellCrops;
-        if (!loc.ok && aiParsed) {
-          try { cellCrops = makeAiCellCrops(sheetCanvas, aiParsed); } catch (e) { console.warn('AI cell crops failed:', e); }
-        }
+        // Crops only from the detected grid. Cell positions reported by the AI were often half a row or a column off,
+        // and a crop of the wrong cell lets a person confirm another vendor's score; without crops the screen offers
+        // the full photo instead.
+        const cellCrops = prep.cellCrops;
         await saveImageToDB(activeEv.id, fullJpeg, nameCanvas.toDataURL('image/png'), cellCrops);
         cropCache[activeEv.id] = cellCrops;
 
@@ -4316,14 +4332,6 @@ rubric이 없으면 null로 두세요.`;
       retryApprovals.delete(evId);
       if (typedName) Object.assign(ev, typedName);            // 기다리는 동안 직접 입력한 성명을 보존
       ev.engine = 'gemini';
-      if (!ev.batch.gridOk) {
-        try {
-          const img = await loadImageElement(record.fullImage);
-          const crops = makeAiCellCrops(imageToWorkCanvas(img, 2200), judged.parsed);
-          await saveImageToDB(evId, record.fullImage, record.nameCrop, crops);
-          cropCache[evId] = crops;
-        } catch (e) { console.warn('AI cell crops failed:', e); }
-      }
       return { state };
     }
 
@@ -4450,6 +4458,9 @@ rubric이 없으면 null로 두세요.`;
       const n = SSJudge.buildReviewQueue(judgeState()).length;
       const b = document.getElementById('btnOpenReview');
       if (b) { b.textContent = `확인 필요 ${n}건 검수`; b.disabled = !n; b.classList.toggle('opacity-40', !n); }
+      const bulkCount = SSJudge.bulkConfirmPlan(judgeState()).targets.length;
+      const bulkButton = document.getElementById('btnBulkConfirm');
+      if (bulkButton) { bulkButton.textContent = `일괄 확인 ${bulkCount}건`; bulkButton.disabled = !bulkCount; }
       const targets = nameTargets(), left = targets.filter(e => !nameIsConfirmed(e)).length;
       const label = left ? `성명 확인 ${left}명` : targets.length ? '성명 확인 완료' : '성명 확인';
       ['btnOpenNameReview', 'btnNameStep2'].forEach(btnId => { const nb = document.getElementById(btnId); if (nb) nb.textContent = label; });
@@ -5809,6 +5820,31 @@ rubric이 없으면 null로 두세요.`;
       const st = recordHumanInput(s, false);
       renderStep3();
       showToast(st.isValid ? '확인 완료' : '확인했지만 아직 오류가 남아 있습니다', st.isValid ? `${s.calculatedSum}점으로 확정되었습니다.` : st.statusLabel);
+    }
+
+    const BULK_SKIP_LABEL = { suspect: 'AI·앱이 의심한 열', zero: '0점', unread: '판독 대기·실패 시트', error: '오류(빈칸·초과·불일치)' };
+
+    // Step 3 일괄 확인(전체 위원). 확인창에서 대상 열을 모두 보여주고, 사람이 승인해야 저장한다.
+    function confirmAllColumns() {
+      if (guardBatchRunning()) return;
+      const { targets, skipped } = SSJudge.bulkConfirmPlan(judgeState());
+      const find = t => ({ ev: AppState.evaluators.find(e => e.id === t.evaluatorId), v: AppState.settings.vendors.find(v => v.id === t.vendorId), s: AppState.scores[t.evaluatorId][t.vendorId] });
+      const counts = Object.keys(BULK_SKIP_LABEL).map(why => [why, skipped.filter(x => x.why === why).length]).filter(([, n]) => n);
+      const skippedText = counts.map(([why, n]) => `${BULK_SKIP_LABEL[why]} ${n}건`).join(', ');
+      if (!targets.length) { showToast('일괄 확인할 열이 없습니다', skippedText ? `하나씩 확인해 주세요: ${skippedText}` : '모두 확인되었습니다.', 7000); return; }
+      const lines = targets.map(t => {
+        const { ev, v, s } = find(t), st = evaluateScoreStatus(s, AppState.settings.criteria);
+        return `평가위원 ${ev.code} ${v.code}: ${st.totalBlank ? `합계란 공란 · 합산 예시 ${st.calculatedSum}점` : `${st.calculatedSum}점`}`;
+      });
+      if (!confirm(`원본과 점수를 대조했으면 확인을 누르세요. ${targets.length}개 열을 확인 처리합니다.\n\n${lines.join('\n')}${skippedText ? `\n\n제외(하나씩 확인): ${skippedText}` : ''}`)) return;
+      targets.forEach(t => {
+        const { s } = find(t);
+        SSJudge.confirmColumn(s);
+        s.logs = [...(s.logs || []), `${CONFIRMED_LOG} (일괄 확인)`];
+        recordHumanInput(s, false);
+      });
+      renderStep3();
+      showToast(`${targets.length}개 열 확인 완료`, skippedText ? `남은 항목: ${skippedText}` : '일괄 확인 대상을 모두 처리했습니다.', 6000);
     }
 
     function reInspectCurrentVendor() {
