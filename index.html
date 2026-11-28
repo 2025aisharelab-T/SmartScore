@@ -1287,6 +1287,7 @@
      *  confirmed    : a human compared the paper with the screen and accepted the sheet
      *  stages       : honest per-pass log produced by run3StageInspectionForVendor
      *  aiSuggestions, sumSuggestions : optional text-only '수정 후보' for AI readings (never applied by the app)
+     *  heldSuggestions : text-only '수정 후보' from re-inspection for values the app must not change (typed / confirmed)
      */
     function newScoreRecord() {
       const items = {};
@@ -1768,6 +1769,8 @@
     function evaluateScoreStatus(scoreObj, criteria) { return SSJudge.evaluateScoreStatus(scoreObj, criteria); }
     // 합계란이 공란인 열은 상태가 valid 여도 사람이 원본을 확인하기 전에는 끝난 것으로 보여주지 않는다.
     function blankTotalUnchecked(s, st) { return st.isValid && st.totalBlank && !(s && s.confirmed); }
+    // Step 3·검수 화면은 판독에 실패한 시트까지 보는 SSJudge.uncheckedReason(ev, s, st) 을 쓴다.
+    const UNCHECKED_LABEL = { unread: '자동 판독 실패', totalBlank: '합계란 공란' };
 
     function areAllItemsWithinMax(items, criteria) {
       return criteria.every(c => (parseFloat(items[c.id]) || 0) <= c.maxScore);
@@ -1842,6 +1845,13 @@
       const flags = { ...(s.flags || {}) };
       const sumOf = it => r4(criteria.reduce((a, c) => a + (parseFloat(it[c.id]) || 0), 0));
       const withinMax = it => criteria.every(c => (parseFloat(it[c.id]) || 0) <= c.maxScore);
+      // 앱은 아직 아무도 확인하지 않은 기계 판독값만 바꿀 수 있다. 그 밖의 값은 그대로 두고 '수정 후보'로만 남긴다.
+      const mayChange = key => !s.confirmed && !!unreviewed[key];
+      const held = new Set();                           // 실행할 때마다 새로 계산해 덮어쓰므로 중복이 쌓이지 않는다
+      const hold = (label, from, to) => {
+        const text = `수정 후보: [${label}] ${from} → ${to} (값은 바꾸지 않음 · 원본 확인 필요)`;
+        if (!held.has(text)) { held.add(text); logs.push(text); }
+      };
 
       // ---- normalise textual readings ("우", "수(20)", "22. 5" …)
       criteria.forEach(c => {
@@ -1849,6 +1859,8 @@
         if (typeof raw === 'string') {
           if (raw.trim() === '') { items[c.id] = ''; return; }
           const p = parseCellReading(raw, c);
+          // 같은 숫자로 형식만 맞추는 것은 값 변경이 아니다.
+          if (!mayChange(c.id) && SSJudge.num(raw) !== SSJudge.num(p.value)) { hold(c.name, raw, p.value === '' ? '(빈값)' : p.value); return; }
           items[c.id] = p.value;
           if (p.grade && !/\d/.test(raw)) logs.push(`등급 환산: [${c.name}] '${p.grade === 'su' ? '수' : '우'}' → ${p.value}점`);
           if (p.note) { flags[c.id] = p.note; logs.push(`⚠️ [${c.name}] ${p.note}`); }
@@ -1866,7 +1878,8 @@
         if (!isNaN(v) && v > c.maxScore && v / 10 <= c.maxScore) {
           const cand = r4(v / 10);
           const ok = written !== null ? sumOf({ ...items, [c.id]: cand }) === written : rubricSet(c).includes(cand);
-          if (ok) {
+          if (ok && !mayChange(c.id)) hold(c.name, v, cand);
+          else if (ok) {
             items[c.id] = cand;
             logs.push(`1차 보정: [${c.name}] ${v} → ${cand} (소수점 누락 복원)`);
             if (written === null) unreviewed[c.id] = 'fix';
@@ -1920,7 +1933,11 @@
           });
           digitVariants(written).forEach(cand => { if (cand === sumOf(items)) hits.push({ type: 'total', from: written, to: cand }); });
 
-          if (hits.length === 1) {
+          if (hits.length === 1 && !mayChange(hits[0].type === 'item' ? hits[0].c.id : '__total')) {
+            const h = hits[0];
+            hold(h.type === 'item' ? h.c.name : '표기 총점', h.from, h.to);
+            stages[2] = { n: 3, state: 'fail', note: '유사 숫자 대체 후보 1개 — 미확인 기계 판독값이 아니어서 바꾸지 않음 (수정 후보 참고)' };
+          } else if (hits.length === 1) {
             const h = hits[0];
             stage3Changed = true;
             if (h.type === 'item') {
@@ -1974,6 +1991,7 @@
       }
       s.stages = stages;
       s.logs = logs;
+      if (held.size) s.heldSuggestions = [...held]; else delete s.heldSuggestions;
       s.suspectEvaluatorError = suspect;
       s.passStage = finalOk ? (stage3Changed ? 3 : (rereadHelped ? 2 : (totalBlank ? '수동' : 1))) : 0;
       refreshScoreStatus(s);
@@ -2456,7 +2474,7 @@
       constructor(kind, message, detail, extra) {
         super(message);
         this.name = 'GeminiError';
-        this.kind = kind;            // key | referrer | permission | model | quota | busy | network | blocked | format | request
+        this.kind = kind;            // key | referrer | permission | model | quota | busy | network | timeout | blocked | format | request
         this.detail = detail || '';  // Google's original message, for support
         Object.assign(this, extra || {});
       }
@@ -2494,14 +2512,25 @@
       return new GeminiError('request', `요청이 거부되었습니다(HTTP ${status}): ${raw}`, raw);
     }
 
+    // 요청 하나가 응답 본문까지 이 시간 안에 끝나지 않으면 중단한다. (let: 시험에서 줄일 수 있다)
+    let GEMINI_TIMEOUT_MS = 90000;
+
     async function geminiFetch(url, key, init, model) {
-      let resp;
+      const abort = new AbortController();
+      const limitMs = GEMINI_TIMEOUT_MS;
+      let timedOut = false, resp = null, text = '';
+      const timer = setTimeout(() => { timedOut = true; abort.abort(); }, limitMs);
       try {
-        resp = await fetch(url, { ...init, headers: { ...((init && init.headers) || {}), 'x-goog-api-key': key } });
+        resp = await fetch(url, { ...init, signal: abort.signal, headers: { ...((init && init.headers) || {}), 'x-goog-api-key': key } });
+        text = await resp.text();
       } catch (e) {
+        // 'timeout' 은 이 요청만 실패시킨다. 일괄 판독을 멈추지도, 다른 모델로 넘어가 대기를 늘리지도 않는다.
+        if (timedOut) throw new GeminiError('timeout', `${model ? `[${model}] ` : ''}Google 서버 응답이 ${Math.ceil(limitMs / 1000)}초 안에 끝나지 않아 요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.`, String((e && e.message) || e));
+        if (resp) throw e;
         throw new GeminiError('network', '인터넷 연결 또는 기관 방화벽 때문에 Google 서버(generativelanguage.googleapis.com)에 접속하지 못했습니다.', String((e && e.message) || e));
+      } finally {
+        clearTimeout(timer);
       }
-      const text = await resp.text();
       let body = null;
       try { body = JSON.parse(text); } catch (e) { /* non-JSON error page */ }
       if (!resp.ok) throw classifyGeminiHttpError(resp.status, body, model);
@@ -2927,7 +2956,7 @@ JSON 형식:
         if (!col.pass) {
           s.unreviewed['__ai'] = 'fix';
           col.reasons.forEach(r => { if (r.key && r.key !== '__total') s.flags[r.key] = s.flags[r.key] ? `${s.flags[r.key]} · ${r.msg}` : r.msg; });
-          s.review = { reasons: col.reasons, diffs: col.diffs, note: col.note, done: {} };
+          s.review = { reasons: col.reasons, diffs: col.diffs, diffGrades: col.diffGrades, note: col.note, done: {} };
         }
         AppState.scores[ev.id][col.vendorId] = s;
         if (col.suggestions.length) s.aiSuggestions = [...col.suggestions];
@@ -4383,7 +4412,7 @@ rubric이 없으면 null로 두세요.`;
       if (batchNeedsRetry(ev)) return '실패';
       return AppState.settings.vendors.every(v => {
         const s = AppState.scores[ev.id]?.[v.id], st = evaluateScoreStatus(s, AppState.settings.criteria);
-        return st.isValid && !blankTotalUnchecked(s, st);
+        return st.isValid && !SSJudge.uncheckedReason(ev, s, st);
       }) ? '통과' : '확인 필요';
     }
 
@@ -4392,7 +4421,9 @@ rubric이 없으면 null로 두세요.`;
     // =======================================================================
     const CONFIRMED_LOG = '✅ 사람이 원본과 대조하여 확인함';
     const TOTAL_MISSING_MSG = '적힌 총점이 비어 있습니다. 종이의 합계란이 비어 있으면 [합계란 공란]을 켜세요. 합계란에 점수가 적혀 있을 때만 적힌 그대로 입력합니다.';
-    const REVIEW_CHANGED_MSG = '화면을 연 뒤에 이 항목의 내용이 바뀌어 아무것도 저장하지 않았습니다. 최신 내용을 다시 확인해 주세요.';
+    const GRADE_CLEAR_GUIDE = '[등급을 잘못 읽음]은 원본에 그 등급이 실제로 적혀 있지 않을 때만 누르세요.';
+    const gradeName = g => g === 'su' ? '수' : '우';
+    const REVIEW_CHANGED_MSG ='화면을 연 뒤에 이 항목의 내용이 바뀌어 아무것도 저장하지 않았습니다. 최신 내용을 다시 확인해 주세요.';
     let reviewMode = null;        // null | 'items' | 'names'
     let reviewSeq = 0;            // 마지막으로 요청한 화면만 그린다
     let reviewToken = 0;          // 화면의 버튼은 자신이 그려진 화면에서만 작동한다
@@ -4454,7 +4485,7 @@ rubric이 없으면 null로 두세요.`;
       const ev = AppState.evaluators.find(e => e.id === evId) || {};
       return JSON.stringify([ev.capturedAt || null, ev.fileHash || '', AppState.settings.criteria.map(c => [c.id, c.maxScore, c.rubric || null]),
         s.items, s.writtenTotal, !!s.totalBlank, s.source, !!s.edited, !!s.confirmed, s.confirmedAt || 0, s.humanRev || 0,
-        s.unreviewed || null, s.review || null, s.grades || null, s.exception || null, s.aiSuggestions || null, s.sumSuggestions || null]);
+        s.unreviewed || null, s.review || null, s.grades || null, s.exception || null, s.aiSuggestions || null, s.sumSuggestions || null, s.heldSuggestions || null]);
     }
 
     async function renderReview() {
@@ -4516,8 +4547,8 @@ rubric이 없으면 null로 두세요.`;
               class="w-28 bg-slate-900 border border-slate-600 rounded-lg px-2 py-2 text-sm text-white font-bold" onwheel="this.blur()"
               onkeydown="reviewEnter(event, ${token})" ${item.key ? '' : `oninput="refreshReviewActions(${token})" onchange="reviewColumnChange(${token}, ${i})"`} />
             ${!item.key && k === '__total' ? `<button type="button" onclick="reviewToggleTotalBlank(${token})" id="btnReviewTotalBlank" class="px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap">합계란 공란</button>` : ''}
-            ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">원본 등급: ${grade === 'su' ? '수' : '우'}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
-          </div></div>`;
+            ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">읽은 등급: ${gradeName(grade)}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
+          </div>${grade ? `<div class="text-[10px] text-slate-500 break-words">${GRADE_CLEAR_GUIDE}</div>` : ''}</div>`;
       }).join('');
 
       const nav = 'py-2.5 px-1 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold';
@@ -4558,15 +4589,18 @@ rubric이 없으면 null로 두세요.`;
       const messages = ((s.review && s.review.reasons) || []).filter(r => !item.key || r.key === item.key).map(r => r.msg).filter(Boolean);
       if (ev.batch && ev.batch.state === 'failed' && !s.confirmed) messages.push(`자동 판독을 마치지 못한 시트입니다${ev.batch.error ? `: ${ev.batch.error}` : ''}`);
       if (!messages.length) messages.push(st.isValid && st.totalBlank ? '합계란이 공란이라 합계로 대조할 수 없습니다. 원본을 확인해 주세요.' : st.statusLabel);
-      const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])];
+      const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || []), ...(s.heldSuggestions || [])];
       const conflict = st.statusType === 'mismatch' || st.statusType === 'grade';
+      const gradeConflict = st.gradeItems.length > 0 && !st.exceptionApplied;
       const totalMissing = !item.key && !st.totalBlank && isBlank(s.writtenTotal);
-      const stateText = !s.confirmed && st.isValid && st.totalBlank ? '원본 확인 필요 (합계란 공란)' : st.statusLabel;
+      const unchecked = SSJudge.uncheckedReason(ev, s, st);
+      const stateText = unchecked ? `원본 확인 필요 (${UNCHECKED_LABEL[unchecked]})` : st.statusLabel;
       document.getElementById('reviewInfo').innerHTML = `
         ${messages.map(m => `<div>• ${esc(m)}</div>`).join('')}
         ${s.review && s.review.note ? `<div class="font-bold">${esc(s.review.note)}</div>` : ''}
         ${suggestions.length ? `<div id="reviewSuggestions" class="text-slate-300"><div class="font-bold text-amber-300">수정 후보 (자동 적용하지 않음 · 원본 확인 필요)</div>${suggestions.map(t => `<div>- ${esc(t)}</div>`).join('')}</div>` : ''}
         ${!item.key ? `<div class="font-mono text-slate-200">항목 합계 ${st.calculatedSum} / 적힌 총점 ${esc(st.totalBlank ? '(합계란 공란)' : reviewShown(s.writtenTotal))} — 현재 상태: ${esc(stateText)}</div>` : ''}
+        ${gradeConflict ? `<div id="reviewGradeGuide" class="text-rose-200 font-bold">등급·점수 불일치(${esc(st.gradeItems.join(', '))}): 먼저 원본의 등급을 확인하세요. ${GRADE_CLEAR_GUIDE} 원본에 그 등급이 실제로 적혀 있을 때만 예외 승인합니다.</div>` : ''}
         ${totalMissing ? `<div class="text-rose-300 font-bold">${TOTAL_MISSING_MSG}</div>` : ''}
         ${!item.key && (st.emptyItems.length || st.hasOverMax) ? '<div class="text-rose-300 font-bold">빈칸이나 배점 초과를 먼저 수정해야 확인할 수 있습니다.</div>' : ''}
         ${!item.key && s.confirmed && conflict ? '<div class="text-slate-300">원본 확인을 마쳤습니다. 점수를 정정하거나, 원본에 그렇게 적혀 있으면 사유를 기록하고 예외 승인하세요.</div>' : ''}`;
@@ -4669,12 +4703,20 @@ rubric이 없으면 null로 두세요.`;
       if (reviewView && reviewView.token === token) viewEvaluatorSheetPhoto(reviewView.item.evaluatorId);
     }
 
+    // 1차(0)·2차(1) 판독값을 고른 경우: 값과 함께 등급도 그 판독의 것으로 맞춘다. 직접 입력(which 없음)은 등급을 그대로 둔다.
+    function applyReviewPick(s, key, value, which) {
+      const valueChanged = applyReviewValue(s, key, value);
+      const gradeChanged = SSJudge.applyReadingGrade(s, key, which);
+      if (gradeChanged && !valueChanged) markManualEdit(s, key);
+      return valueChanged || gradeChanged;
+    }
+
     // 칸 단위 항목: 값을 정하면 그 칸을 처리하고 넘어간다.
-    function commitReviewCell(ctx, value) {
+    function commitReviewCell(ctx, value, which) {
       const { item, s } = ctx;
       if (value === null) { warnBadReviewInput(); return; }
       if (value === '') { showToast('값이 필요합니다', '원본의 점수를 입력해 주세요.'); return; }
-      const changed = applyReviewValue(s, item.key, value);
+      const changed = applyReviewPick(s, item.key, value, which);
       const confirmed = SSJudge.resolveReviewItem(s, AppState.settings.criteria, item.key);
       const processed = confirmed || !!(s.review && s.review.done && s.review.done[item.key]);
       if (!changed && !processed) { showToast('처리하지 못했습니다', '최신 내용을 다시 확인해 주세요.'); renderReview(); return; }
@@ -4693,8 +4735,8 @@ rubric이 없으면 null로 두세요.`;
       const key = ctx.view.keys[row];
       const value = which < 0 ? reviewValueOf(ctx.s, key) : ctx.s.review?.diffs?.[key]?.[which];
       if (isBlank(value) || !isFinite(Number(value))) return;
-      if (ctx.item.key) { commitReviewCell(ctx, Number(value)); return; }
-      if (applyReviewValue(ctx.s, key, Number(value))) { recordHumanInput(ctx.s, true); afterColumnEdit(ctx, true); }
+      if (ctx.item.key) { commitReviewCell(ctx, Number(value), which); return; }
+      if (applyReviewPick(ctx.s, key, Number(value), which)) { recordHumanInput(ctx.s, true); afterColumnEdit(ctx, true); }
     }
 
     function reviewCellConfirm(token) {
@@ -4769,15 +4811,26 @@ rubric이 없으면 null로 두세요.`;
       afterColumnEdit(ctx, true);
     }
 
+    // 판독한 등급을 사람이 '잘못 읽음'으로 지운다(검수 화면과 Step 3 공용). 다른 직접 수정처럼 확인과 예외 승인이 풀린다.
+    function dropReadGrade(s, key) {
+      const grade = s.grades && s.grades[key];
+      if (!grade) return false;
+      delete s.grades[key];
+      markManualEdit(s);
+      s.logs = [...(s.logs || []), `📝 [${reviewKeyLabel(key)}] 읽은 등급 '${gradeName(grade)}'를 잘못 읽은 것으로 지움`];
+      recordHumanInput(s, false);
+      return true;
+    }
+
+    function clearStepGrade(evaluatorId, vendorId, critId) {
+      if (dropReadGrade(ensureScoreSlot(evaluatorId, vendorId), critId)) renderStep3();
+    }
+
     function clearReviewGrade(token, row) {
       const ctx = boundReview(token);
       if (!ctx) return;
-      const { s, view, item } = ctx, key = view.keys[row];
-      if (!s.grades || !s.grades[key]) return;
-      delete s.grades[key];
-      s.exception = null;
-      s.edited = true;
-      recordHumanInput(s, false);
+      const { s, view, item } = ctx;
+      if (!dropReadGrade(s, view.keys[row])) return;
       if (SSJudge.buildReviewQueue(judgeState()).some(q => sameReviewItem(q, item))) { view.token = 0; renderReview(); }
       else advanceReview(ctx);
     }
@@ -4913,6 +4966,7 @@ rubric이 없으면 null로 두세요.`;
         s.stages = [];                     // a stage log describing the old machine reading no longer applies
         delete s.aiSuggestions;            // advice about the old values must not outlive a human edit
         delete s.sumSuggestions;
+        delete s.heldSuggestions;
       }
       s.humanRev = (s.humanRev || 0) + 1;
       releaseHandTypedSheets();
@@ -4980,10 +5034,11 @@ rubric이 없으면 null로 두세요.`;
       const vendors = AppState.settings.vendors;
       const criteria = AppState.settings.criteria;
 
-      let evHasEmpty = false, evHasZero = false, evHasMismatch = false, evHasUnconfirmed = false, evHasBlankUnchecked = false, evHasException = false;
+      let evHasEmpty = false, evHasZero = false, evHasMismatch = false, evHasUnconfirmed = false, evUnchecked = '', evHasException = false;
       vendors.forEach(v => {
         const st = evaluateScoreStatus(AppState.scores[activeEv.id]?.[v.id], criteria);
-        if (blankTotalUnchecked(AppState.scores[activeEv.id]?.[v.id], st)) evHasBlankUnchecked = true;
+        const why = SSJudge.uncheckedReason(activeEv, AppState.scores[activeEv.id]?.[v.id], st);
+        if (why && evUnchecked !== 'unread') evUnchecked = why;
         if (st.exceptionApplied) evHasException = true;
         if (st.hasEmpty) evHasEmpty = true;
         if (st.hasZero) evHasZero = true;
@@ -5004,8 +5059,8 @@ rubric이 없으면 null로 두세요.`;
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-rose-600 text-white font-black border border-rose-400 shadow animate-pulse">⚠️ 점검필요 (불일치)</span>';
         } else if (evHasUnconfirmed) {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">⚠️ 원본 대조 필요 (OCR 추정)</span>';
-        } else if (evHasBlankUnchecked) {
-          overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">⚠️ 원본 확인 필요 (합계란 공란)</span>';
+        } else if (evUnchecked) {
+          overallBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500 text-slate-950 font-black border border-amber-400 shadow">⚠️ 원본 확인 필요 (${UNCHECKED_LABEL[evUnchecked]})</span>`;
         } else if (evHasException) {
           overallBadge.innerHTML = '<span class="px-2.5 py-1 rounded-full text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/40 font-bold">전 제안사 검수완료 (예외 승인 포함)</span>';
         } else {
@@ -5071,6 +5126,7 @@ rubric이 없으면 null로 두세요.`;
 
         let inputClass = `${inputW} text-center py-1.5 px-2 rounded-xl text-sm sm:text-xs font-mono font-black outline-none transition`;
         let badge = '';
+        const unread = SSJudge.uncheckedReason(activeEv, s, st) === 'unread';
         if (st.totalBlank) {
           inputClass += ' bg-slate-950 border border-slate-600 text-slate-400';
           badge = '<span class="text-[9px] text-slate-400 font-bold mt-1 whitespace-nowrap">합계란 공란</span>';
@@ -5086,6 +5142,9 @@ rubric이 없으면 null로 두세요.`;
         } else if (st.sumDiffers) {
           inputClass += ' bg-rose-950/60 border-2 border-rose-500 text-rose-300 shadow';
           badge = '<span class="text-[9px] text-rose-400 font-black mt-1 whitespace-nowrap">⚠️ 합계 불일치</span>';
+        } else if (unread) {
+          inputClass += ' bg-slate-950 border-2 border-amber-500/70 text-amber-200';
+          badge = '<span class="text-[9px] text-amber-400 font-black mt-1 text-center">합계 일치<br/>원본 확인 필요</span>';
         } else if (st.crossChecked) {
           inputClass += ' bg-slate-950 border border-emerald-500 text-emerald-300';
           badge = '<span class="text-[9px] text-emerald-400 font-bold mt-1 whitespace-nowrap">합계 일치</span>';
@@ -5117,7 +5176,7 @@ rubric이 없으면 null로 두세요.`;
         if (st.hasGradeConflict) return pill('bg-rose-600 text-white', '점검 (등급 불일치)');
         if (st.isMismatch || st.hasOverMax) return pill('bg-rose-600 text-white', '점검 (불일치)');
         if (st.statusType === 'unconfirmed') return pill('bg-amber-500 text-slate-950', '확인필요');
-        if (blankTotalUnchecked(AppState.scores[activeEv.id]?.[v.id], st)) return pill('bg-amber-500 text-slate-950', '원본 확인필요');
+        if (SSJudge.uncheckedReason(activeEv, AppState.scores[activeEv.id]?.[v.id], st)) return pill('bg-amber-500 text-slate-950', '원본 확인필요');
         if (st.exceptionApplied) return pill('bg-amber-500/20 text-amber-300 border border-amber-500/40', '예외 승인');
         return pill('bg-emerald-500/20 text-emerald-400 border border-emerald-500/30', '✅ 검수완료');
       };
@@ -5211,7 +5270,7 @@ rubric이 없으면 null로 두세요.`;
         if (st.hasEmpty) hasEmpty = true;
         if (st.hasZero) hasZero = true;
         if (st.isMismatch || st.hasOverMax || st.hasGradeConflict) hasMismatch = true;
-        if (st.statusType === 'unconfirmed' || blankTotalUnchecked(AppState.scores[ev.id]?.[v.id], st)) hasUnconf = true;
+        if (st.statusType === 'unconfirmed' || SSJudge.uncheckedReason(ev, AppState.scores[ev.id]?.[v.id], st)) hasUnconf = true;
       });
       if (hasEmpty) return { kind: 'bad', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-rose-600 text-white font-black">빈값오류</span>' };
       if (hasZero) return { kind: 'warn', html: '<span class="px-1.5 py-0.5 rounded text-[9px] bg-amber-500 text-slate-950 font-black">점검필요</span>' };
@@ -5257,7 +5316,7 @@ rubric이 없으면 null로 두세요.`;
         const st = evaluateScoreStatus(AppState.scores[AppState.activeEvaluatorId]?.[v.id], AppState.settings.criteria);
         const isUnregistered = activeEv ? !activeEv.hasImage : false;
         const isExcluded = !!(activeEv && activeEv.excluded);
-        const blankCheck = blankTotalUnchecked(AppState.scores[AppState.activeEvaluatorId]?.[v.id], st);
+        const needsCheck = !!SSJudge.uncheckedReason(activeEv, AppState.scores[AppState.activeEvaluatorId]?.[v.id], st);
 
         const btn = document.createElement('button');
         btn.onclick = () => { AppState.activeVendorId = v.id; saveAppState(); renderStep3(); };
@@ -5266,7 +5325,7 @@ rubric이 없으면 null로 두세요.`;
         if (isSelected) style = 'bg-indigo-600 text-white border-indigo-400 shadow-md ring-2 ring-indigo-300';
         else if (isExcluded) style = 'bg-slate-900 text-slate-500 border-slate-800';
         else if (isUnregistered || (!st.isValid && st.statusType !== 'unconfirmed')) style = 'bg-rose-950/60 text-rose-200 border-2 border-rose-500 font-bold';
-        else if (st.statusType === 'unconfirmed' || blankCheck) style = 'bg-amber-950/40 text-amber-200 border-2 border-amber-500/70 font-bold';
+        else if (st.statusType === 'unconfirmed' || needsCheck) style = 'bg-amber-950/40 text-amber-200 border-2 border-amber-500/70 font-bold';
         else style = 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200';
         btn.className = `min-w-0 flex flex-col items-center justify-center gap-0.5 px-3 py-2 rounded-xl text-xs font-bold transition border ${style}`;
 
@@ -5276,7 +5335,7 @@ rubric이 없으면 null로 두세요.`;
         else if (isUnregistered) statusText = pill('text-rose-300', '⚠️ 미등록');
         else if (st.hasEmpty) statusText = pill('text-rose-300', '⚠️ 빈값오류');
         else if (st.hasZero) statusText = pill('text-amber-300', '⚠️ 0점 점검');
-        else if (st.statusType === 'unconfirmed' || blankCheck) statusText = pill('text-amber-200', '⚠️ 확인필요');
+        else if (st.statusType === 'unconfirmed' || needsCheck) statusText = pill('text-amber-200', '⚠️ 확인필요');
         else if (!st.isValid) statusText = pill('text-rose-300', '❌ 검수실패');
         else if (st.exceptionApplied) statusText = pill('text-amber-300', '예외 승인');
         else statusText = pill('text-emerald-300', '✅ 성공');
@@ -5308,7 +5367,7 @@ rubric이 없으면 null로 두세요.`;
       const isUnregistered = !activeEv.hasImage;
       const st = evaluateScoreStatus(vendorScore, AppState.settings.criteria);
       const isExcluded = !!activeEv.excluded;
-      const blankCheck = blankTotalUnchecked(vendorScore, st);
+      const unchecked = SSJudge.uncheckedReason(activeEv, vendorScore, st);
 
       // --- three pass cards
       let stages = (vendorScore.stages && vendorScore.stages.length === 3) ? vendorScore.stages : null;
@@ -5364,7 +5423,7 @@ rubric이 없으면 null로 두세요.`;
           title: `${esc(activeEv.mappedName)} 평가표 미등록`, textCls: 'text-rose-300',
           text: 'Step 2(평가표 촬영·실명)에서 평가표를 먼저 촬영 또는 업로드해야 검수가 가능합니다.'
         }, '<button onclick="requestGoToStep(2)" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold self-start sm:self-auto shadow">평가표 촬영하러 가기 ➔</button>');
-      } else if (st.isValid && !blankCheck) {
+      } else if (st.isValid && !unchecked) {
         if (iconWrapper) iconWrapper.innerHTML = iconOk;
         const approved = st.exceptionApplied;
         activeStageEl.innerHTML = `<span class="text-emerald-400 font-mono text-[11px] font-bold">${approved ? '예외 승인' : '검수 통과'} · ${esc(describeSource(vendorScore))}</span>`;
@@ -5379,11 +5438,12 @@ rubric이 없으면 null로 두세요.`;
           badge: `<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">${esc(describeSource(vendorScore))}</span>`,
           title: `[${esc(activeVendor.code)}] ${approved ? '예외 승인으로 확정' : '점수 검수 통과'}`, textCls: 'text-emerald-300/80', text: how
         }, `<span class="text-xs font-mono font-black text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 self-start sm:self-auto">확정: ${st.calculatedSum}점</span>`);
-      } else if (blankCheck || st.statusType === 'unconfirmed' || (st.hasZero && st.statusType === 'zero')) {
+      } else if (unchecked || st.statusType === 'unconfirmed' || (st.hasZero && st.statusType === 'zero')) {
         const isZero = st.statusType === 'zero';
         if (iconWrapper) iconWrapper.innerHTML = iconWarn;
         activeStageEl.innerHTML = `<span class="text-amber-400 font-mono text-[11px] font-black">${isZero ? '0점 확인 필요' : '사람의 확인 필요'}</span>`;
         const why = isZero ? '0점이 적혀 있습니다. 원본이 0점이 맞으면 [확인 완료]를 누르세요.'
+          : unchecked === 'unread' ? '이 시트는 자동 판독에 실패했습니다. 입력한 값을 원본 확인 없이 확정할 수 없습니다. 아래 손글씨 조각이나 원본 사진과 대조한 뒤 [확인 완료]를 누르세요.'
           : (st.totalBlank ? '표기 총점란이 비어 있어 합계로 교차검증할 수 없습니다. 원본 확인이 필요합니다.' : '기계가 읽은 값을 사람이 아직 확인하지 않았습니다.') + ' 아래 손글씨 조각과 입력값을 대조한 뒤 [확인 완료]를 누르세요.';
         banner.className = 'p-4 rounded-2xl border-2 bg-amber-950/30 border-amber-500/60 text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg';
         banner.innerHTML = bannerShell('', 'bg-amber-500/20 text-amber-300', {
@@ -5397,7 +5457,7 @@ rubric이 없으면 null로 두세요.`;
         let detail;
         if (st.hasEmpty) detail = `비어 있는 칸이 있습니다: ${st.emptyItems.length ? esc(st.emptyItems.join(', ')) : '표기 총점'}`;
         else if (st.hasOverMax) detail = '배점 한도를 넘는 값이 있습니다.';
-        else if (st.hasGradeConflict) detail = `등급(수/우)과 점수가 다른 항목: <strong>${esc(st.gradeItems.join(', '))}</strong>`;
+        else if (st.hasGradeConflict) detail = `등급(수/우)과 점수가 다른 항목: <strong>${esc(st.gradeItems.join(', '))}</strong><br/>먼저 원본의 등급을 확인하세요. 아래 항목의 ${GRADE_CLEAR_GUIDE} 원본에 그 등급이 실제로 적혀 있으면 위의 [확인 필요 N건 검수]에서 원본 확인 후 사유를 기록해 예외 승인합니다.`;
         else detail = `항목 합계: <strong>${st.calculatedSum}점</strong> vs 표기 총점: <strong>${st.writtenTotal}점</strong> (오차: <strong>${r4(st.calculatedSum - st.writtenTotal)}점</strong>)`;
         if (vendorScore.suspectEvaluatorError) detail += '<br/>개별 점수는 모두 등급표(수/우) 값입니다. <strong>평가위원이 합계를 잘못 더했을 가능성</strong>이 큽니다 — 위원에게 확인하세요.';
         banner.className = 'p-4 rounded-2xl border-2 bg-rose-950/60 border-rose-500 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl';
@@ -5460,9 +5520,9 @@ rubric이 없으면 null로 두세요.`;
 
     // AI 판독의 확인 사항(재판독 메모·사유·1차/2차 값)과 수정 후보. 보여주기만 하며 값을 적용하는 버튼은 두지 않는다.
     function aiReviewNoticeHtml(s) {
-      if (s.confirmed) return '';
-      const review = s.review || null;
-      const suggestions = [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])];
+      // 확인한 열에서는 AI 판독 안내를 접고, 재검수가 바꾸지 않고 남긴 수정 후보만 보여준다.
+      const review = s.confirmed ? null : s.review || null;
+      const suggestions = [...(s.confirmed ? [] : [...(s.aiSuggestions || []), ...(s.sumSuggestions || [])]), ...(s.heldSuggestions || [])];
       if (!review && !suggestions.length) return '';
       const shown = v => isBlank(v) ? '(빈값)' : String(v);
       const keyName = k => k === '__total' ? '적힌 총점' : ((AppState.settings.criteria.find(c => c.id === k) || {}).name || k);
@@ -5515,6 +5575,8 @@ rubric이 없으면 null로 두세요.`;
         const unrev = !blank && vendorScore.unreviewed && vendorScore.unreviewed[crit.id];
         const flag = vendorScore.flags && vendorScore.flags[crit.id];
         const set = rubricSet(crit);
+        const readGrade = vendorScore.grades && vendorScore.grades[crit.id];
+        const gradeBad = st.gradeItems.includes(crit.name);
 
         const row = document.createElement('div');
         row.className = `p-3 sm:p-3.5 rounded-2xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
@@ -5531,6 +5593,11 @@ rubric이 없으면 null로 두세요.`;
             <div class="text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">만점 한도: <span class="font-mono font-bold text-slate-300">${crit.maxScore}점</span>${set.length ? ` · 수 ${set[0]} / 우 ${set[1]}` : ''}</div>
             ${flag ? `<div class="text-[10px] text-amber-400 mt-0.5" style="overflow-wrap:anywhere">${esc(flag)}</div>` : ''}
             ${blank ? '<div class="text-[10px] text-rose-400 font-bold mt-0.5">⚠️ 자동 판독 실패 — 손글씨 조각/원본 사진을 보고 입력하세요</div>' : ''}
+            ${readGrade ? `<div data-step-grade class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] ${gradeBad ? 'text-rose-300 font-bold' : 'text-slate-400'}">
+              <span class="whitespace-nowrap">읽은 등급: ${gradeName(readGrade)}</span>
+              <button type="button" onclick="clearStepGrade('${esc(evaluatorId)}', '${esc(vendorId)}', '${esc(crit.id)}')" class="underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>
+              <span class="w-full text-[10px] font-normal text-slate-500">${GRADE_CLEAR_GUIDE}</span>
+            </div>` : ''}
           </div>
 
           <div class="flex items-center gap-2 w-full sm:w-auto">
@@ -5554,6 +5621,7 @@ rubric이 없으면 null로 두세요.`;
       });
 
       const totalBad = st.hasEmpty && !st.totalBlank && (isBlank(vendorScore.writtenTotal)) || st.isMismatch;
+      const unreadSheet = SSJudge.uncheckedReason(AppState.evaluators.find(e => e.id === evaluatorId), vendorScore, st) === 'unread';
       const totalRow = document.createElement('div');
       totalRow.className = `p-3 sm:p-4 rounded-2xl border-2 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
         totalBad ? 'bg-rose-950/60 border-rose-500 shadow-xl' : 'bg-indigo-950/20 border-indigo-500/40'}`;
@@ -5565,6 +5633,7 @@ rubric이 없으면 null로 두세요.`;
             ${st.isMismatch ? '<span class="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black">합계 불일치</span>'
               : st.sumDiffers ? '<span class="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-black">합계 불일치 · 예외 승인</span>'
               : (st.totalBlank ? '<span class="text-[10px] bg-slate-700 text-slate-200 px-1.5 py-0.5 rounded font-black">합계란 공란</span>'
+                : unreadSheet ? '<span class="text-[10px] bg-amber-500 text-slate-950 px-1.5 py-0.5 rounded font-black">합계 일치 · 원본 확인 필요</span>'
                 : (writtenVal !== '' && st.crossChecked ? '<span class="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded font-black">합계 일치</span>' : ''))}
           </div>
           <p class="text-[11px] text-slate-400 mt-0.5">평가위원이 종이에 적은 총점입니다. 종이의 합계란이 비어 있으면 [합계란 공란]을 켜세요.</p>
@@ -5598,6 +5667,8 @@ rubric이 없으면 null로 두세요.`;
     function applyGrade(evaluatorId, vendorId, critId, grade) {
       const crit = AppState.settings.criteria.find(c => c.id === critId);
       if (!crit) return;
+      const s = ensureScoreSlot(evaluatorId, vendorId);
+      s.grades = { ...(s.grades || {}), [critId]: grade };   // 사람이 고른 등급이 판독한 등급을 대신한다
       handleScoreChange(evaluatorId, vendorId, critId, rubricValue(crit, grade));
     }
 
@@ -5651,8 +5722,9 @@ rubric이 없으면 null로 두세요.`;
       const res = run3StageInspectionForVendor(AppState.activeEvaluatorId, AppState.activeVendorId, true);
       renderStep3();
       const st = evaluateScoreStatus(res, AppState.settings.criteria);
+      const unchecked = SSJudge.uncheckedReason(AppState.evaluators.find(e => e.id === AppState.activeEvaluatorId), res, st);
       if (st.exceptionApplied) showToast('예외 승인 상태', `${describeSource(res)} — 불일치를 사유와 함께 예외 승인한 열입니다.`);
-      else if (blankTotalUnchecked(res, st)) showToast('검수 결과: 확인 필요', '합계란이 공란이라 원본 확인이 필요합니다.');
+      else if (unchecked) showToast('검수 결과: 확인 필요', `${UNCHECKED_LABEL[unchecked]} — 원본 확인이 필요합니다.`);
       else if (st.isValid) showToast('검수 통과', `${describeSource(res)} — ${st.crossChecked ? '합계 대조 결과 이상 없음' : '합계란 공란 (원본 확인 완료)'}`);
       else showToast('검수 결과: 확인 필요', st.statusLabel);
     }

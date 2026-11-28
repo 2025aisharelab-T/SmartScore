@@ -474,3 +474,75 @@ test('마지막 의심 칸 처리 후 합계로 대조되는 열은 확인한다
   assert.equal(s.confirmed, true);
   assert.deepEqual(s.unreviewed, {});
 });
+
+// ---- 판독별 등급 보관과 선택 ----
+const gradeDiffSecond = (raw, grade, number) => { const c = goodCol('②'); c.cells[0] = cell(raw, grade, number); return c; };
+
+test('재판독에서 값이 달라진 칸은 두 판독의 등급을 함께 남긴다', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), gradeDiffSecond('수 60', '수', 60))), criteria, vendors);
+  assert.deepEqual(r.columns[1].diffs.c1, [54, 60]);
+  assert.deepEqual(r.columns[1].diffGrades.c1, ['woo', 'su']);
+  assert.equal(r.columns[1].grades.c1, 'woo');
+  assert.equal('c2' in r.columns[1].diffGrades, false);
+});
+
+test('숫자가 같고 등급만 달라도 두 등급을 남긴다 (숫자 diff 는 만들지 않는다)', async () => {
+  const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), gradeDiffSecond('수 54', '수', 54))), criteria, vendors);
+  assert.deepEqual(r.columns[1].diffs, {});
+  assert.deepEqual(r.columns[1].diffGrades.c1, ['woo', 'su']);
+});
+
+test('원문에 등급과 숫자가 함께 있지 않은 판독의 등급은 null', async () => {
+  for (const [raw, grade, number] of [['60', '수', 60], ['수', '수', 60], ['60', null, 60], ['수 60', '우', 60]]) {
+    const r = await J.runSheetReading(reader(sheet(badSum(), goodCol('②')), sheet(badSum(), gradeDiffSecond(raw, grade, number))), criteria, vendors);
+    assert.deepEqual(r.columns[1].diffGrades.c1, ['woo', null], raw);
+  }
+});
+
+const graded = (diffGrades) => rec({ grades: { c1: 'woo' }, review: { reasons: [], diffs: { c1: [54, 60] }, diffGrades, done: {} } });
+
+test('고른 판독의 등급으로 바꾼다', () => {
+  const s = graded({ c1: ['woo', 'su'] });
+  assert.equal(J.applyReadingGrade(s, 'c1', 1), true);
+  assert.equal(s.grades.c1, 'su');
+  assert.equal(J.applyReadingGrade(s, 'c1', 1), false);
+  assert.equal(J.applyReadingGrade(s, 'c1', 0), true);
+  assert.equal(s.grades.c1, 'woo');
+});
+
+test('고른 판독에 등급이 없으면 저장된 등급을 지운다', () => {
+  const s = graded({ c1: ['woo', null] });
+  assert.equal(J.applyReadingGrade(s, 'c1', 1), true);
+  assert.equal('c1' in s.grades, false);
+  assert.equal(J.applyReadingGrade(s, 'c1', 0), true);
+  assert.equal(s.grades.c1, 'woo');
+});
+
+test('등급 기록이 없는 이전 데이터나 판독 선택이 아닌 값은 등급을 건드리지 않는다', () => {
+  for (const [s, key, which] of [[graded(undefined), 'c1', 1], [graded({}), 'c1', 1], [graded({ c1: ['woo', 'su'] }), 'c1', -1],
+    [graded({ c1: ['woo', 'su'] }), '__total', 1], [rec({ grades: { c1: 'woo' } }), 'c1', 1]]) {
+    assert.equal(J.applyReadingGrade(s, key, which), false);
+    assert.deepEqual(s.grades, { c1: 'woo' });
+  }
+});
+
+test('grades 가 없는 기록에도 고른 판독의 등급을 넣는다', () => {
+  const s = rec({ review: { reasons: [], diffs: {}, diffGrades: { c1: [null, 'su'] }, done: {} } });
+  assert.equal(J.applyReadingGrade(s, 'c1', 1), true);
+  assert.deepEqual(s.grades, { c1: 'su' });
+});
+
+// ---- 원본 확인이 남은 열 ----
+test('원본 확인이 남은 이유: 판독 실패 시트, 합계란 공란', () => {
+  const failed = { batch: { state: 'failed' } };
+  const why = (ev, s) => J.uncheckedReason(ev, s, J.evaluateScoreStatus(s, criteria));
+  assert.equal(why(failed, rec()), 'unread');
+  assert.equal(why(failed, rec({ writtenTotal: '', totalBlank: true })), 'unread');
+  assert.equal(why({}, rec({ writtenTotal: '', totalBlank: true })), 'totalBlank');
+  assert.equal(why(failed, rec({ confirmed: true })), '');
+  assert.equal(why({}, rec()), '');
+  assert.equal(why({ batch: { state: 'check' } }, rec()), '');
+  assert.equal(why(null, rec()), '');
+  assert.equal(why(failed, rec({ writtenTotal: 95 })), '');          // 이미 오류로 표시되는 열
+  assert.equal(why(failed, undefined), '');
+});

@@ -226,7 +226,7 @@
   async function runSheetReading(read, criteria, vendors) {
     const parsed = await read();
     checkFormat(parsed);
-    const columns = judgeReading(parsed, criteria, vendors).map(c => ({ ...c, diffs: {}, note: '' }));
+    const columns = judgeReading(parsed, criteria, vendors).map(c => ({ ...c, diffs: {}, diffGrades: {}, note: '' }));
     const failedFirst = columns.map(hasReread);
     const out = { parsed, columns, rereadRan: false, rereadError: '' };
     if (!failedFirst.some(Boolean)) return out;
@@ -253,6 +253,11 @@
 
       keys.forEach(k => { if (at(c, k) !== at(b, k)) c.diffs[k] = [at(c, k), at(b, k)]; });
       const numKeys = Object.keys(c.diffs);
+      // 값이나 등급이 다른 칸은 두 판독의 '원본 등급'을 함께 남긴다. 규칙은 첫 판독(judgeColumn 의 grades)과 같다.
+      criteria.forEach(({ id }) => {
+        const pair = [c.grades[id] || null, b.grades[id] || null];
+        if (c.diffs[id] || pair[0] !== pair[1]) c.diffGrades[id] = pair;
+      });
       const rawKeys = keys.filter(k => rawSig(rawOf(c, k)) !== rawSig(rawOf(b, k)));
       // 비교와 이월은 추가하기 전의 첫 판독 사유를 기준으로 한다.
       const origSigs = new Set(c.reasons.map(reasonSig));
@@ -279,6 +284,26 @@
       else if (failedFirst[i]) c.note = '재판독 결과가 첫 판독과 다릅니다';
     });
     return out;
+  }
+
+  // 사람이 1차(0)·2차(1) 판독값을 고르면 등급도 그 판독의 것으로 맞춘다. 바뀌었으면 true.
+  // 판독별 등급 기록이 없는 칸(이전 데이터 등)은 지금 등급을 그대로 둔다.
+  function applyReadingGrade(s, key, which) {
+    const pair = s.review && s.review.diffGrades && s.review.diffGrades[key];
+    if (!pair || (which !== 0 && which !== 1)) return false;
+    const next = pair[which] || null, now = (s.grades && s.grades[key]) || null;
+    if (next === now) return false;
+    const grades = { ...(s.grades || {}) };
+    if (next) grades[key] = next; else delete grades[key];
+    s.grades = grades;
+    return true;
+  }
+
+  // 값에는 오류가 없지만 사람이 원본을 확인해야 끝나는 열의 이유. 'unread'(자동 판독 실패 시트) | 'totalBlank' | ''
+  function uncheckedReason(ev, s, st) {
+    if (!st.isValid || (s && s.confirmed)) return '';
+    if (ev && ev.batch && ev.batch.state === 'failed') return 'unread';
+    return st.totalBlank ? 'totalBlank' : '';
   }
 
   const UNREAD = new Set(['queued', 'reading', 'failed']);
@@ -373,6 +398,6 @@
   }
 
   const api = { TOTAL, isBlank, r4, num, rubricValue, rubricSet, snapshot, evaluateScoreStatus, matchColumns, parseRaw, judgeReading, runSheetReading,
-    collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
+    applyReadingGrade, uncheckedReason, collectBlockers, buildReviewQueue, approveException, canConfirmColumn, confirmColumn, resolveReviewItem };
   root.SSJudge = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
