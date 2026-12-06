@@ -766,7 +766,7 @@
               <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-2m-4-1v8m0 0l3-3m-3 3L9 8m-5 5h2.586a1 1 0 01.707.293l2.414 2.414a1 1 0 00.707.293h3.172a1 1 0 00.707-.293l2.414-2.414a1 1 0 01.707-.293H20"/></svg>
               공식 보고서 출력 및 카카오톡 바로 전송 <span class="text-[11px] font-bold text-yellow-300">(모바일 전용)</span>
             </h4>
-            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">결과표 이미지(종합·평가위원별) · PDF · 엑셀(.xlsx)을 저장하거나 모바일 카카오톡으로 바로 전송합니다.</p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">공식 PDF · 엑셀(.xlsx) · 메일로 출력하거나, 모바일 카카오톡으로 결과 이미지·요약문을 바로 전송합니다.</p>
           </div>
           <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <!-- Primary: KakaoTalk Share Button (Yellow #FEE500, Mobile Only) -->
@@ -997,7 +997,7 @@
           </div>
           <div>
             <h3 class="text-base font-black text-white">카카오톡 바로 전송 <span class="text-xs font-bold text-yellow-300">(모바일 전용)</span></h3>
-            <p class="text-xs text-yellow-300" id="kakaoModalSubtitle">이미지(종합 · 평가위원별) · PDF · 엑셀 · 요약문을 보냅니다.</p>
+            <p class="text-xs text-yellow-300" id="kakaoModalSubtitle">결과표 이미지(종합 · 평가위원별)와 집계 요약문을 보냅니다.</p>
           </div>
         </div>
         <button onclick="closeKakaoModal()" class="text-slate-400 hover:text-white p-1">
@@ -1047,35 +1047,11 @@
           <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
         </button>
 
-        <!-- Option 3: PDF -->
-        <button onclick="sharePdfToKakao()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
-              <span>📄 3. PDF 보고서(.pdf) 전송</span>
-              <span id="kakaoPdfStatusTag" class="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-bold">준비 중</span>
-            </div>
-            <p class="text-[11px] text-slate-400 mt-0.5">공식 A4 평가 집계표(.pdf)를 공유하거나 기기에 저장합니다.</p>
-          </div>
-          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
-        </button>
-
-        <!-- Option 4: XLSX -->
-        <button onclick="shareXlsxToKakao()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
-              <span>📊 4. 엑셀(.xlsx) 전송</span>
-              <span id="kakaoXlsxStatusTag" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold"></span>
-            </div>
-            <p class="text-[11px] text-slate-400 mt-0.5">총 집계 · 위원별 세로 검수 · 제안사별 세로 검수 시트(.xlsx)를 공유·저장합니다.</p>
-          </div>
-          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
-        </button>
-
-        <!-- Option 5: Text Summary -->
+        <!-- Option 3: Text Summary -->
         <button onclick="copyKakaoSummaryAndLaunch()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
-              <span>💬 5. 집계 요약문 바로 보내기 / 복사</span>
+              <span>💬 3. 집계 요약문 바로 보내기 / 복사</span>
             </div>
             <p class="text-[11px] text-slate-400 mt-0.5">모바일 공유창으로 요약문을 바로 보내거나 클립보드에 복사합니다.</p>
           </div>
@@ -1227,7 +1203,7 @@
           <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
             <li><b>확정 게이트</b>: 미등록·성명 미확인·빈값·미확인 불일치가 1건이라도 있으면 <b>잠정 집계</b>로 표시되며 확정 파일 출력을 막아 실수를 방지합니다.</li>
             <li><b>절사평균 산출</b>: 제안사별 최고점(청색)·최저점(적색) 각 1개를 자동 제외한 절사평균과 최종 순위를 계산합니다.</li>
-            <li><b>산출물 출력</b>: <b>PDF</b>(고시·결재 서명란 포함 A4), <b>엑셀(.xlsx)</b>(총 집계·위원별 세로 검수·제안사별 세로 검수 3시트) 저장 및 <b>카카오톡 바로 전송(모바일 전용)</b>(결과표 이미지 종합/위원별·PDF·엑셀·요약문)을 지원합니다.</li>
+            <li><b>산출물 출력</b>: <b>PDF</b>(고시·결재 서명란 포함 A4), <b>엑셀(.xlsx)</b>(총 집계·위원별 세로 검수·제안사별 세로 검수 3시트) 저장 및 <b>카카오톡 바로 전송(모바일 전용)</b>(결과표 이미지 종합/위원별·요약문)을 지원합니다.</li>
           </ul>
         </div>
 
@@ -6880,11 +6856,6 @@ rubric이 없으면 null로 두세요.`;
       return null;
     }
 
-    function canShareMimeProbe(filename, mimeCandidates) {
-      if (!canShareAnyFile()) return false;
-      return !!prepareShareableFile(new Blob(['probe'], { type: mimeCandidates[0] || 'application/octet-stream' }), filename, mimeCandidates);
-    }
-
     function saveBlobAs(blob, filename) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -6956,13 +6927,10 @@ rubric이 없으면 null로 두세요.`;
       if (!canExport()) return Promise.resolve(null);
       const base = safeFileBase();
       const sig = getReportDataSignature();
-      const pdfShareOk = !canShareAnyFile() || canShareMimeProbe('probe.pdf', ['application/pdf']);
-      const readyPdfLabel = !canShareAnyFile() ? '저장 후 첨부' : (pdfShareOk ? '바로 전송 가능' : '저장 전용 (브라우저 제한)');
       if (_prewarmedAssets.sig === sig && _prewarmedAssets.base === base) {
         if (_prewarmedAssets.pngSummaryBlob && _prewarmedAssets.pngEvalBlob && _prewarmedAssets.pdfBlob) {
           setShareBadge('kakaoPngStatusTag', '바로 전송 가능');
           setShareBadge('kakaoPngEvalStatusTag', '바로 전송 가능');
-          setShareBadge('kakaoPdfStatusTag', readyPdfLabel);
           return Promise.resolve({
             pdfBlob: _prewarmedAssets.pdfBlob,
             pngSummaryBlob: _prewarmedAssets.pngSummaryBlob,
@@ -6973,7 +6941,6 @@ rubric이 없으면 null로 두세요.`;
       }
       setShareBadge('kakaoPngStatusTag', '이미지 생성 중...');
       setShareBadge('kakaoPngEvalStatusTag', '이미지 생성 중...');
-      setShareBadge('kakaoPdfStatusTag', pdfShareOk ? 'PDF 생성 중...' : '저장 전용 (브라우저 제한)');
       const pdfName = `${base}_평가집계표.pdf`;
       const p = generateReportAssetPair(pdfName).then(async pair => {
         const pngEvalBlob = await generateEvaluatorsPngBlob();
@@ -6985,7 +6952,6 @@ rubric이 없으면 null로 두세요.`;
           _prewarmedAssets.promise = null;
           setShareBadge('kakaoPngStatusTag', full.pngSummaryBlob ? '바로 전송 가능' : '수동 생성');
           setShareBadge('kakaoPngEvalStatusTag', full.pngEvalBlob ? '바로 전송 가능' : '수동 생성');
-          setShareBadge('kakaoPdfStatusTag', full.pdfBlob ? readyPdfLabel : '수동 생성');
         }
         return full;
       }).catch(err => {
@@ -6993,7 +6959,6 @@ rubric이 없으면 null로 두세요.`;
           _prewarmedAssets.promise = null;
           setShareBadge('kakaoPngStatusTag', '수동 생성');
           setShareBadge('kakaoPngEvalStatusTag', '수동 생성');
-          setShareBadge('kakaoPdfStatusTag', pdfShareOk ? '수동 생성' : '저장 전용 (브라우저 제한)');
         }
         throw err;
       });
@@ -7008,17 +6973,6 @@ rubric이 없으면 null로 두세요.`;
       document.getElementById('kakaoPcHint').classList.toggle('hidden', mobile);
       const localHint = document.getElementById('kakaoLocalFileHint');
       if (localHint) localHint.classList.toggle('hidden', !localMobile);
-
-      const xlsxTag = document.getElementById('kakaoXlsxStatusTag');
-      if (xlsxTag) {
-        if (canShareAnyFile()) {
-          const xlsxOk = canShareMimeProbe('probe.xlsx', ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel']);
-          xlsxTag.textContent = xlsxOk ? '바로 전송 가능' : '저장 전용 (브라우저 제한)';
-          xlsxTag.classList.toggle('hidden', xlsxOk);
-        } else {
-          xlsxTag.classList.add('hidden');
-        }
-      }
 
       hideKakaoReadyBar();
       document.getElementById('kakaoShareModal').classList.remove('hidden');
@@ -7404,38 +7358,6 @@ rubric이 없으면 null로 두세요.`;
           const fallbackBlob = isEval ? await renderFallbackEvaluatorsPngBlob() : await renderFallbackSummaryPngBlob();
           return sharePreparedFileToKakao(fallbackBlob, filename, ['image/png'], label);
         });
-    }
-
-    function sharePdfToKakao() {
-      if (!guardExport()) return;
-      const base = safeFileBase();
-      const filename = `${base}_평가집계표.pdf`;
-      const readyPdf = getReadyPdfBlobIfFresh(base);
-      if (readyPdf) {
-        return sharePreparedFileToKakao(readyPdf, filename, ['application/pdf'], 'PDF 보고서');
-      }
-
-      showToast('PDF 생성 중...', '잠시만 기다려 주세요.');
-      return prewarmReportAssets()
-        .then(async pair => {
-          const blob = (pair && pair.pdfBlob) || await generateReportPdfBlob(filename);
-          if (!blob) throw new Error('PDF 생성 실패');
-          return sharePreparedFileToKakao(blob, filename, ['application/pdf'], 'PDF 보고서');
-        })
-        .catch(err => {
-          console.error('Kakao PDF share error:', err);
-          showToast('PDF 생성 실패', 'PDF 저장 버튼을 이용하거나 이미지로 전송해 주세요.');
-        });
-    }
-
-    function shareXlsxToKakao() {
-      if (!guardExport()) return;
-      const f = buildXlsxFile();
-      if (!f) {
-        showToast('엑셀 라이브러리 미로드', '오프라인 상태에서 엑셀(.xlsx) 라이브러리를 불러오지 못했습니다. PDF 또는 결과표 이미지를 이용해 주세요.', 5000);
-        return;
-      }
-      return sharePreparedFileToKakao(f.blob, f.filename, f.mimeCandidates, '엑셀(.xlsx)');
     }
 
     async function copyKakaoSummaryAndLaunch() {
