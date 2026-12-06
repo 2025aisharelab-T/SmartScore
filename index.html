@@ -70,11 +70,14 @@
        · Phones with an enlarged system font must not inflate page text (Samsung Internet / Chrome text boosting).
        · The page itself never pans sideways; wide tables scroll inside their own box. */
     html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow-x: hidden; }
-    body { overflow-x: hidden; }
+    body { overflow-x: hidden; word-break: keep-all; overflow-wrap: break-word; }
     @supports (overflow: clip) { html, body { overflow-x: clip; } }
     img, canvas, video { max-width: 100%; }
     .nowrap { white-space: nowrap; }
     .min-w-0 { min-width: 0; }
+    .keep-all { word-break: keep-all; overflow-wrap: break-word; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .matrix-sticky-col { position: sticky; left: 0; z-index: 10; }
 
     /* AI engine settings dialog: never taller than the visible screen (dvh tracks phone toolbars / keyboard) */
     .gemini-modal-box { max-height: calc(100vh - 1rem); }
@@ -127,7 +130,8 @@
         <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <h1 class="text-[13px] sm:text-base font-extrabold text-white tracking-tight flex items-center gap-1.5 whitespace-nowrap min-w-0">
-              <span class="truncate">스마트 평가점수 계산기</span>
+              <span class="sm:hidden">스마트 점수</span>
+              <span class="hidden sm:inline truncate">스마트 평가점수 계산기</span>
               <span class="text-xs font-semibold text-slate-400 hidden sm:inline">(SmartScore)</span>
             </h1>
             <span class="hidden sm:inline px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 whitespace-nowrap">온디바이스 v2.1</span>
@@ -138,7 +142,11 @@
 
       <!-- Quick Action Controls -->
       <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-        <button onclick="openGeminiModal()" id="headerAiEngineBtn" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-950/70 hover:bg-purple-900 text-purple-200 border border-purple-500/50 text-[11px] sm:text-xs font-bold transition active:scale-95 shadow-sm whitespace-nowrap max-w-[42vw] sm:max-w-none" title="외부 AI 검증 엔진 (Gemini Vision)">
+        <button onclick="openHelpModal()" id="headerHelpBtn" class="flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-xl bg-sky-950/60 hover:bg-sky-900/70 text-sky-200 border border-sky-500/40 text-[11px] sm:text-xs font-bold transition active:scale-95 shadow-sm whitespace-nowrap" title="사용방법 안내">
+          <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          <span class="hidden xs:inline sm:inline">사용방법</span>
+        </button>
+        <button onclick="openGeminiModal()" id="headerAiEngineBtn" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-purple-950/70 hover:bg-purple-900 text-purple-200 border border-purple-500/50 text-[11px] sm:text-xs font-bold transition active:scale-95 shadow-sm whitespace-nowrap max-w-[38vw] sm:max-w-none" title="외부 AI 검증 엔진 (Gemini Vision)">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" id="headerAiDot"></span>
           <span id="headerAiText" class="truncate">AI 엔진 설정</span>
         </button>
@@ -181,7 +189,7 @@
   <!-- ========================================================================= -->
   <!-- MAIN WORKSPACE CONTENT                                                    -->
   <!-- ========================================================================= -->
-  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 md:p-6 space-y-6">
+  <main class="flex-1 max-w-7xl w-full mx-auto p-2.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6">
 
     <!-- ===================================================================== -->
     <!-- STEP 1: EVALUATION ENVIRONMENT SETTINGS                               -->
@@ -676,18 +684,18 @@
     <!-- ===================================================================== -->
     <!-- STEP 4: FINAL AGGREGATION, PDF EXPORT & KAKAOTALK SHARING             -->
     <!-- ===================================================================== -->
-    <section id="stepSection-4" class="step-section hidden space-y-6">
+    <section id="stepSection-4" class="step-section hidden space-y-3 sm:space-y-5">
       <!-- Section Banner -->
-      <div class="bg-gradient-to-r from-blue-900/40 via-emerald-900/30 to-slate-900 border border-emerald-500/30 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+      <div class="bg-gradient-to-r from-blue-900/40 via-emerald-900/30 to-slate-900 border border-emerald-500/30 rounded-2xl p-3 sm:p-5 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+        <div class="min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-extrabold border border-emerald-500/30 whitespace-nowrap flex-shrink-0">Step 4</span>
-            <h2 class="text-[15px] sm:text-lg font-bold text-white whitespace-nowrap truncate min-w-0"><span class="sm:hidden">최종 집계·보고서·공유</span><span class="hidden sm:inline">최종 집계, PDF 보고서 저장 및 카카오톡 전송</span></h2>
+            <h2 class="text-[14px] sm:text-lg font-bold text-white whitespace-nowrap truncate min-w-0"><span class="sm:hidden">최종 집계·보고서·공유</span><span class="hidden sm:inline">최종 집계, PDF 보고서 저장 및 카카오톡 전송</span></h2>
           </div>
-          <p class="text-xs text-slate-300 mt-1">최고·최저점을 제외한 절사평균과 최종 순위를 산출하고, 카카오톡 또는 메일로 공유합니다.</p>
+          <p class="hidden sm:block text-xs text-slate-300 mt-1">최고·최저점을 제외한 절사평균과 최종 순위를 산출하고, 카카오톡 또는 메일로 공유합니다.</p>
         </div>
         <div class="flex items-center gap-2 self-end sm:self-auto">
-          <button onclick="requestGoToStep(3)" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold">
+          <button onclick="requestGoToStep(3)" class="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold whitespace-nowrap">
             <span>◀ 재검수 (Step 3)</span>
           </button>
         </div>
@@ -695,7 +703,7 @@
 
       <!-- Red Alert Banner in Step 4 if errors or unregistered slots exist -->
       <div id="step4BlockerPanel" class="hidden"></div>
-      <div id="step4AiStatusBanner" class="p-3.5 bg-slate-900 border border-slate-700 rounded-2xl text-slate-200 shadow-md"></div>
+      <div id="step4AiStatusBanner" class="p-2.5 sm:p-3.5 bg-slate-900 border border-slate-700 rounded-2xl text-slate-200 shadow-md"></div>
 
       <div id="step4ErrorWarningBanner" class="hidden p-3 sm:p-4 rounded-2xl bg-rose-950/60 border-2 border-rose-500 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
         <div class="flex items-center gap-3">
@@ -715,28 +723,35 @@
       </div>
 
       <!-- Top Summary Cards (Rankings & Stats) -->
-      <div id="step4KpiCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div id="step4KpiCards" class="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
         <!-- Dynamic KPI Cards -->
       </div>
 
       <!-- Official Score Matrix Table (Dark UI Preview) -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
-        <div class="p-3 sm:p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-          <div class="min-w-0">
-            <h3 class="text-sm font-bold text-white flex items-center gap-2 whitespace-nowrap">
+        <div class="p-2.5 sm:p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <h3 class="text-[13px] sm:text-sm font-bold text-white flex items-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0">
               <svg class="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-              <span class="truncate">제안사별 위원 평가 종합 매트릭스</span>
+              <span class="truncate">제안사별 평가 종합 매트릭스</span>
             </h3>
-            <p class="text-[10px] sm:text-[11px] text-slate-400 flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
-              <span class="text-blue-400 font-bold whitespace-nowrap">🟦 최고점(제외)</span>
-              <span class="text-rose-400 font-bold whitespace-nowrap">🟥 최저점(제외)</span>
-              <span class="text-rose-500 font-black whitespace-nowrap">🚨 검수오류·미등록</span>
-            </p>
+            <div id="matrixViewToggle" class="sm:hidden inline-flex items-center rounded-lg bg-slate-950 border border-slate-700 p-0.5 flex-shrink-0">
+              <button type="button" onclick="setStep4MatrixMode('fit')" id="btnMatrixFit" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition bg-indigo-600 text-white">한눈에</button>
+              <button type="button" onclick="setStep4MatrixMode('large')" id="btnMatrixLarge" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition text-slate-400">크게</button>
+            </div>
           </div>
-          <span class="text-[10px] sm:text-[11px] font-mono text-slate-400 whitespace-nowrap" id="step4TableTimestamp"></span>
+          <div class="flex flex-wrap items-center justify-between sm:justify-end gap-x-2.5 gap-y-0.5">
+            <p class="text-[10px] sm:text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-blue-400 font-bold whitespace-nowrap">🟦 최고(제외)</span>
+              <span class="text-rose-400 font-bold whitespace-nowrap">🟥 최저(제외)</span>
+              <span class="text-rose-500 font-black whitespace-nowrap">🚨 오류</span>
+              <span class="text-slate-400 whitespace-nowrap" id="matrixUnitHint">(단위: 점)</span>
+            </p>
+            <span class="text-[10px] sm:text-[11px] font-mono text-slate-500 whitespace-nowrap" id="step4TableTimestamp"></span>
+          </div>
         </div>
 
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" id="matrixTableScrollWrap">
           <table class="w-full text-xs text-left border-collapse" id="matrixPreviewTable">
             <!-- Dynamic Matrix Table Header & Rows -->
           </table>
@@ -744,39 +759,41 @@
       </div>
 
       <!-- Export & Share Toolbar (Includes KakaoTalk) -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-xl space-y-3">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h4 class="text-sm font-extrabold text-white flex items-center gap-2">
               <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-2m-4-1v8m0 0l3-3m-3 3L9 8m-5 5h2.586a1 1 0 01.707.293l2.414 2.414a1 1 0 00.707.293h3.172a1 1 0 00.707-.293l2.414-2.414a1 1 0 01.707-.293H20"/></svg>
-              공식 보고서 출력 및 결과 공유
+              공식 보고서 출력 및 카카오톡 바로 전송 <span class="text-[11px] font-bold text-yellow-300">(모바일 전용)</span>
             </h4>
-            <p class="text-xs text-slate-400">카카오톡으로 즉시 전송하거나 A4 규격 PDF 및 엑셀로 스마트폰에 저장합니다.</p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">결과표 이미지(종합·평가위원별) · PDF · 엑셀(.xlsx)을 저장하거나 모바일 카카오톡으로 바로 전송합니다.</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- NEW: KakaoTalk Share Button (Yellow #FEE500) -->
-            <button onclick="openKakaoShareModal()" id="btnKakaoShare" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FEE500] hover:bg-[#FDD835] text-[#191919] font-black text-xs shadow-lg shadow-yellow-500/20 active:scale-95 transition">
+          <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <!-- Primary: KakaoTalk Share Button (Yellow #FEE500, Mobile Only) -->
+            <button onclick="openKakaoShareModal()" id="btnKakaoShare" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FEE500] hover:bg-[#FDD835] text-[#191919] font-black text-xs shadow-lg shadow-yellow-500/20 active:scale-95 transition whitespace-nowrap">
               <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 3c-5.52 0-10 3.58-10 8 0 2.82 1.83 5.3 4.6 6.7-.2.72-.73 2.62-.84 3.03-.13.5.18.5.38.36.16-.11 2.5-1.7 3.5-2.38.76.11 1.55.17 2.36.17 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
-              <span>💬 카카오톡 결과 전송</span>
+              <span>💬 카카오톡 바로 전송 (모바일 전용)</span>
             </button>
 
-            <!-- PDF Download Button -->
-            <button onclick="downloadPdfReport()" id="btnDownloadPdf" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/25 active:scale-95 transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              <span>📄 PDF 보고서 저장</span>
-            </button>
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <!-- PDF Download Button -->
+              <button onclick="downloadPdfReport()" id="btnDownloadPdf" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/25 active:scale-95 transition whitespace-nowrap">
+                <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <span>📄 PDF 저장</span>
+              </button>
 
-            <!-- Email Share Button -->
-            <button onclick="handleSendEmail()" id="btnSendEmail" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/25 active:scale-95 transition">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-              <span>📧 메일 전송</span>
-            </button>
+              <!-- XLSX Export Button -->
+              <button onclick="downloadExcelReport()" class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold active:scale-95 transition whitespace-nowrap">
+                <svg class="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <span>📊 엑셀(.xlsx)</span>
+              </button>
 
-            <!-- CSV Export Button -->
-            <button onclick="downloadCsvReport()" class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold active:scale-95 transition">
-              <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-              <span>엑셀(xlsx)</span>
-            </button>
+              <!-- Email Share Button -->
+              <button onclick="handleSendEmail()" id="btnSendEmail" class="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/25 active:scale-95 transition whitespace-nowrap">
+                <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                <span>📧 메일 전송</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -829,7 +846,7 @@
           </div>
           <div class="relative">
             <input type="password" id="geminiApiKeyInput" oninput="onGeminiApiKeyInput()" onchange="onGeminiApiKeyInput(); refreshGeminiModelList()" autocomplete="off" spellcheck="false" class="w-full bg-slate-950 border border-slate-700 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm sm:text-xs font-mono text-white outline-none pr-16" placeholder="AIzaSy..." />
-            <button type="button" onclick="toggleApiKeyVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs px-2 py-1">
+            <button type="button" id="geminiKeyToggleBtn" onclick="toggleApiKeyVisibility()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 text-xs px-2 py-1">
               보기
             </button>
           </div>
@@ -969,18 +986,18 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL: KAKAOTALK SHARE OPTIONS (PDF, CSV, TEXT TABLE)                      -->
+  <!-- MODAL: KAKAOTALK SHARE OPTIONS (MOBILE ONLY: PNG x2, PDF, XLSX, SUMMARY) -->
   <!-- ========================================================================= -->
-  <div id="kakaoShareModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm hidden animate-fadeIn">
-    <div class="bg-slate-900 border border-yellow-500/50 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+  <div id="kakaoShareModal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm hidden animate-fadeIn">
+    <div class="bg-slate-900 border border-yellow-500/50 rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4">
       <div class="flex items-start justify-between border-b border-slate-800 pb-3">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-2xl bg-[#FEE500] text-[#191919] flex items-center justify-center flex-shrink-0 font-black">
             <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 3c-5.52 0-10 3.58-10 8 0 2.82 1.83 5.3 4.6 6.7-.2.72-.73 2.62-.84 3.03-.13.5.18.5.38.36.16-.11 2.5-1.7 3.5-2.38.76.11 1.55.17 2.36.17 5.52 0 10-3.58 10-8s-4.48-8-10-8z"/></svg>
           </div>
           <div>
-            <h3 class="text-base font-black text-white">카카오톡 결과 보고서 전송</h3>
-            <p class="text-xs text-yellow-300">스마트폰 카카오톡 대화방으로 즉시 공유합니다.</p>
+            <h3 class="text-base font-black text-white">카카오톡 바로 전송 <span class="text-xs font-bold text-yellow-300">(모바일 전용)</span></h3>
+            <p class="text-xs text-yellow-300" id="kakaoModalSubtitle">이미지(종합 · 평가위원별) · PDF · 엑셀 · 요약문을 보냅니다.</p>
           </div>
         </div>
         <button onclick="closeKakaoModal()" class="text-slate-400 hover:text-white p-1">
@@ -988,43 +1005,81 @@
         </button>
       </div>
 
-      <div id="kakaoPcHint" class="hidden p-3 rounded-xl bg-slate-950 border border-yellow-500/40 text-[11px] text-yellow-100 leading-relaxed">
-        💻 <b>PC에서는 카카오톡 앱으로 파일을 바로 보낼 수 없습니다.</b> (PC의 공유 창에는 카카오톡이 나오지 않습니다.)
-        아래 1·2번은 파일을 저장하고 카카오톡을 열어 드립니다. 카카오톡 PC 대화방에 저장된 파일을 끌어다 놓으세요. 스마트폰에서는 대화방을 바로 고를 수 있습니다.
+      <div id="kakaoLocalFileHint" class="hidden p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 text-[11px] text-amber-100 leading-relaxed space-y-1">
+        <div class="font-bold text-amber-300">📱 로컬 파일(file:// · 앱 내 뷰어) 안내</div>
+        <div>현재 로컬 HTML 파일로 열려 있어 모바일 보안 정책상 <b>OS 직접 공유(Web Share)</b>가 차단됩니다. <b>HTTPS 주소(Chrome/삼성 인터넷)</b>에서 열면 공유 시트가 열립니다.</div>
       </div>
 
-      <div class="space-y-3">
-        <!-- Option 1: PDF to Kakao -->
-        <button onclick="sharePdfToKakao()" class="w-full text-left p-4 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between">
-          <div>
-            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2">
-              <span>📄 1. PDF 보고서 카카오톡 파일 전송</span>
+      <div id="kakaoPcHint" class="hidden p-3 rounded-xl bg-slate-950 border border-yellow-500/40 text-[11px] text-yellow-100 leading-relaxed">
+        💻 <b>카카오톡 바로 전송은 모바일 전용 기능입니다.</b> PC에서는 파일이 저장되고 요약문만 복사되므로, 카카오톡 PC 대화방에 저장된 파일을 직접 끌어다 놓아 주세요.
+      </div>
+
+      <div id="kakaoReadyBar" class="hidden p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/60 space-y-2">
+        <div id="kakaoReadyText" class="text-xs font-bold text-emerald-200 leading-relaxed"></div>
+        <div class="flex flex-col gap-2">
+          <button type="button" id="kakaoReadyBtn" class="w-full py-2.5 px-3 rounded-xl bg-[#FEE500] hover:bg-[#FDD835] text-[#191919] text-xs font-black shadow active:scale-95 transition">지금 바로 전송하기</button>
+          <button type="button" id="kakaoReadyAltBtn" class="hidden w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-bold active:scale-95 transition"></button>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <!-- Option 1A: PNG Summary Image -->
+        <button onclick="sharePngToKakao('summary')" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-yellow-500/50 hover:border-yellow-400 transition group flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
+              <span>🖼️ 1. 결과표 이미지 — 종합버전(.png)</span>
+              <span id="kakaoPngStatusTag" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">준비 중</span>
             </div>
-            <p class="text-[11px] text-slate-400 mt-1">공식 A4 평가 집계표 PDF를 카카오톡 대화방에 파일 첨부로 전송합니다.</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">최종 순위 · 절사평균 · 위원별 총점 종합집계표를 이미지로 바로 전송합니다.</p>
           </div>
-          <span class="text-xs text-yellow-400 font-bold ml-2">전송 ➔</span>
+          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
         </button>
 
-        <!-- Option 2: CSV to Kakao -->
-        <button onclick="shareCsvToKakao()" class="w-full text-left p-4 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between">
-          <div>
-            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2">
-              <span>📊 2. 엑셀(총 집계·항목별 검수) 카카오톡 전송</span>
+        <!-- Option 1B: PNG Evaluator Details Image -->
+        <button onclick="sharePngToKakao('evaluators')" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-yellow-500/50 hover:border-yellow-400 transition group flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
+              <span>📋 2. 결과표 이미지 — 평가위원별 점수(.png)</span>
+              <span id="kakaoPngEvalStatusTag" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">준비 중</span>
             </div>
-            <p class="text-[11px] text-slate-400 mt-1">총 집계 시트와 항목별 검수 시트로 구성된 엑셀(.xlsx) 파일을 전송합니다.</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">평가위원별 세부 항목 점수와 합계·검수결과 전체를 이미지로 바로 전송합니다.</p>
           </div>
-          <span class="text-xs text-yellow-400 font-bold ml-2">전송 ➔</span>
+          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
         </button>
 
-        <!-- Option 3: Formatted Text Summary to Clipboard + Launch -->
-        <button onclick="copyKakaoSummaryAndLaunch()" class="w-full text-left p-4 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between">
-          <div>
-            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2">
-              <span>📋 3. 카카오톡 맞춤 집계 요약문 복사 & 바로가기</span>
+        <!-- Option 3: PDF -->
+        <button onclick="sharePdfToKakao()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
+              <span>📄 3. PDF 보고서(.pdf) 전송</span>
+              <span id="kakaoPdfStatusTag" class="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-bold">준비 중</span>
             </div>
-            <p class="text-[11px] text-slate-400 mt-1">1위~3위 절사평균 및 위원별 채점 요약표를 복사하여 카카오톡에 바로 붙여넣습니다.</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">공식 A4 평가 집계표(.pdf)를 공유하거나 기기에 저장합니다.</p>
           </div>
-          <span class="text-xs text-yellow-400 font-bold ml-2">복사 ➔</span>
+          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
+        </button>
+
+        <!-- Option 4: XLSX -->
+        <button onclick="shareXlsxToKakao()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
+              <span>📊 4. 엑셀(.xlsx) 전송</span>
+              <span id="kakaoXlsxStatusTag" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold"></span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">총 집계 · 위원별 세로 검수 · 제안사별 세로 검수 시트(.xlsx)를 공유·저장합니다.</p>
+          </div>
+          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">전송 ➔</span>
+        </button>
+
+        <!-- Option 5: Text Summary -->
+        <button onclick="copyKakaoSummaryAndLaunch()" class="w-full text-left p-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-yellow-500 transition group flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-yellow-300 group-hover:text-yellow-200 flex items-center gap-2 flex-wrap">
+              <span>💬 5. 집계 요약문 바로 보내기 / 복사</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">모바일 공유창으로 요약문을 바로 보내거나 클립보드에 복사합니다.</p>
+          </div>
+          <span class="text-xs text-yellow-400 font-bold whitespace-nowrap flex-shrink-0">보내기 ➔</span>
         </button>
       </div>
 
@@ -1056,7 +1111,7 @@
 
       <label class="flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/30 border border-rose-500/40 text-[11px] text-rose-200 leading-relaxed cursor-pointer">
         <input type="checkbox" id="resetConfirmCheckbox" onchange="syncResetButtons()" class="mt-0.5 w-4 h-4 rounded border-rose-500 bg-slate-950" />
-        <span>초기화하면 <b>복구할 수 없다</b>는 것을 이해했으며, 필요한 PDF/CSV 결과를 먼저 저장했습니다.</span>
+        <span>초기화하면 <b>복구할 수 없다</b>는 것을 이해했으며, 필요한 PDF/엑셀 결과를 먼저 저장했습니다.</span>
       </label>
 
       <div class="space-y-3">
@@ -1093,6 +1148,101 @@
         <button onclick="closeResetModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold">
           닫기 (취소)
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MODAL: IN-APP USER MANUAL / HELP GUIDE                                    -->
+  <!-- ========================================================================= -->
+  <div id="helpGuideModal" onclick="if (event.target === this) closeHelpModal()" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm hidden animate-fadeIn">
+    <div class="bg-slate-900 border border-sky-500/40 rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-start justify-between border-b border-slate-800 px-4 sm:px-6 py-4 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-sky-500/20 text-sky-300 flex items-center justify-center flex-shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          </div>
+          <div>
+            <h3 class="text-base font-black text-white">스마트 평가점수 계산기 (SmartScore) 사용방법</h3>
+            <p class="text-xs text-sky-300">수기 점수표 촬영 한 번으로 판독 · 검수 · 절사평균 · 보고서 출력까지</p>
+          </div>
+        </div>
+        <button onclick="closeHelpModal()" class="text-slate-400 hover:text-white p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="overflow-y-auto px-4 sm:px-6 py-4 space-y-3 text-xs text-slate-200 leading-relaxed">
+        <!-- 0. API Key Setup First -->
+        <div class="p-3.5 rounded-2xl bg-purple-950/40 border border-purple-500/40 space-y-1.5">
+          <div class="font-extrabold text-purple-300">🔑 먼저 확인: AI 엔진 (Gemini API Key) 설정</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-200">
+            <li><b>API 키 설정</b>: 상단 우측 <b>[AI 엔진 설정]</b> 버튼을 눌러 Google Gemini API Key를 입력·확인하고 <b>[연결 테스트]</b>로 동작을 확인합니다. (모델은 <code>자동 선택</code> 권장)</li>
+            <li><b>초기 기본 키 &amp; 자동 전환</b>: 초기 배포본에는 기본 API 키가 비공개(마스킹) 상태로 내장되어 있으며, <b>[데이터 초기화]를 3회 실행하면 기본 키가 공백으로 변경</b>됩니다. 이후에는 Google AI Studio에서 발급한 본인 키를 입력해 사용하세요.</li>
+            <li><b>키 없이도 사용 가능</b>: API 키를 비워 둔 경우에도 오프라인 온디바이스 OCR(Tesseract) 및 수기 입력 모드로 동작합니다.</li>
+          </ul>
+        </div>
+
+        <!-- Quick Overview -->
+        <div class="p-3 rounded-2xl bg-sky-950/40 border border-sky-500/30 space-y-1.5">
+          <div class="font-extrabold text-sky-300">📌 전체 진행 순서 (4단계)</div>
+          <div class="text-[11px] text-slate-300">
+            <b>AI 키 확인</b> → <b>Step 1 환경 셋팅</b> → <b>Step 2 평가표 촬영·실명</b> → <b>Step 3 수기점수 검수</b> → <b>Step 4 최종 집계·PDF·엑셀·카톡 전송</b>
+          </div>
+        </div>
+
+        <!-- Step 1 -->
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-extrabold text-indigo-300">1️⃣ Step 1. 평가 환경 셋팅</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+            <li><b>기본 설정</b>: 사업명, 만점 기준, 소수점 자릿수, 평가위원 수(3~15명), 성명 판독 여부를 설정합니다.</li>
+            <li><b>AI 양식 인식</b>: 공백 평가표 양식 사진을 올리면 평가항목명·배점 한도·등급(수/우) 기준을 자동으로 채워 줍니다.</li>
+            <li><b>제안사·항목 관리</b>: 제안사(① A사, ② B사…)와 평가항목·배점 합계가 만점과 일치하는지 확인한 뒤 <b>[설정 저장 &amp; Step 2 이동]</b>을 누릅니다.</li>
+          </ul>
+        </div>
+
+        <!-- Step 2 -->
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-extrabold text-indigo-300">2️⃣ Step 2. 평가표 촬영 · 일괄 등록 및 판독</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+            <li><b>카메라/일괄 등록</b>: 스마트폰 후면 카메라로 바로 찍거나 <b>[여러 장 한 번에 등록]</b>으로 평가표 사진을 올립니다. 촬영 시각(EXIF) 또는 파일명 순으로 자동 정렬되며 중복 이미지는 자동 표시됩니다.</li>
+            <li><b>이중 판독</b>: Gemini Vision API 또는 오프라인 온디바이스 OCR(Tesseract)이 항목 점수와 총점을 읽습니다. <b>[전원 AI 재판독 대조]</b>로 2차 교차 검증을 실행할 수 있습니다.</li>
+            <li><b>위원 칸 관리</b>: 각 위원 칸의 <code>+</code> / <code>-</code> 버튼으로 평가위원 슬롯을 즉시 추가·삭제할 수 있습니다.</li>
+          </ul>
+        </div>
+
+        <!-- Step 3 -->
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-extrabold text-indigo-300">3️⃣ Step 3. 수기점수 검수 · 원본 대조</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+            <li><b>오류 자동 표시</b>: 항목 합계 ≠ 기재 총점 불일치, 빈값, 0점, 배점 초과, 등급 불일치, 1·2차 판독 차이를 색으로 경고합니다.</li>
+            <li><b>원본 칸 조각 확인</b>: 의심 항목만 모아 <b>원본 점수표 해당 칸 이미지(크롭)</b>를 보면서 <code>+</code>/<code>-</code> 버튼이나 직접 입력으로 바로 수정합니다.</li>
+            <li><b>일괄 확인 · 예외 승인</b>: 합계가 일치하는 열은 한 번에 일괄 확인할 수 있고, 수기 합산이 틀린 평가표는 사유를 적어 <b>예외 승인</b>할 수 있습니다.</li>
+          </ul>
+        </div>
+
+        <!-- Step 4 -->
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-extrabold text-emerald-300">4️⃣ Step 4. 최종 집계 · 보고서 출력 · 카카오톡 전송</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+            <li><b>확정 게이트</b>: 미등록·성명 미확인·빈값·미확인 불일치가 1건이라도 있으면 <b>잠정 집계</b>로 표시되며 확정 파일 출력을 막아 실수를 방지합니다.</li>
+            <li><b>절사평균 산출</b>: 제안사별 최고점(청색)·최저점(적색) 각 1개를 자동 제외한 절사평균과 최종 순위를 계산합니다.</li>
+            <li><b>산출물 출력</b>: <b>PDF</b>(고시·결재 서명란 포함 A4), <b>엑셀(.xlsx)</b>(총 집계·위원별 세로 검수·제안사별 세로 검수 3시트) 저장 및 <b>카카오톡 바로 전송(모바일 전용)</b>(결과표 이미지 종합/위원별·PDF·엑셀·요약문)을 지원합니다.</li>
+          </ul>
+        </div>
+
+        <!-- Reset & Security -->
+        <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5">
+          <div class="font-extrabold text-slate-300">🔒 데이터 초기화 및 로컬 보안 안내</div>
+          <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-300">
+            <li><b>로컬 저장</b>: 평가표 사진과 점수는 외부 서버 DB에 저장되지 않고 사용 중인 브라우저 내부(<code>IndexedDB</code>·<code>localStorage</code>)에만 보관됩니다.</li>
+            <li><b>모바일 직접 공유</b>: 결과표 이미지·파일 OS 공유 창(Web Share)은 <code>HTTPS</code> 웹 접속 환경(Chrome/삼성 인터넷)에서 동작하며, 로컬 파일(<code>file://</code>)에서는 파일 저장 방식으로 동작합니다.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800 px-4 sm:px-6 py-3 flex justify-end flex-shrink-0">
+        <button onclick="closeHelpModal()" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">확인 (닫기)</button>
       </div>
     </div>
   </div>
@@ -1247,6 +1397,11 @@
     // =======================================================================
     // 2. APPLICATION REACTIVE STATE
     // =======================================================================
+    const DEFAULT_GEMINI_API_KEY = '';
+    const GEMINI_KEY_RESET_LIMIT = 3;
+    const LS_RESET_COUNT = 'smartscore_reset_count';
+    const LS_DEFAULT_KEY_CLEARED = 'smartscore_gemini_default_cleared';
+
     let AppState = {
       currentStep: 1,
       activeEvaluatorId: 'eval-A',
@@ -1255,7 +1410,14 @@
       evaluators: [], // array of { id, code, defaultName, realName, mappedName, hasImage, capturedAt }
       scores: {}, // scores[evaluatorId][vendorId] = { items: {}, writtenTotal, calculatedSum, isValid, passStage, logs: [] }
       aiEngine: {
-        apiKey: localStorage.getItem('smartscore_gemini_api_key') || '',
+        apiKey: (function() {
+          try {
+            if (localStorage.getItem(LS_DEFAULT_KEY_CLEARED) === '1') {
+              return localStorage.getItem('smartscore_gemini_api_key') || '';
+            }
+            return localStorage.getItem('smartscore_gemini_api_key') || DEFAULT_GEMINI_API_KEY;
+          } catch (e) { return DEFAULT_GEMINI_API_KEY; }
+        })(),
         model: (function() {
           // Earlier versions saved their own default ('gemini-flash-latest', 1.x names) as if it were the user's choice:
           // reset those to 'auto' once. After that a saved choice is kept exactly as chosen; a model Google has really
@@ -2771,9 +2933,24 @@
       }
     }
 
+    function syncApiKeyToggleVisibility(keyVal) {
+      const input = document.getElementById('geminiApiKeyInput');
+      const btn = document.getElementById('geminiKeyToggleBtn');
+      const val = String((keyVal !== undefined ? keyVal : input?.value) || '').trim();
+      const isInitialKey = val === DEFAULT_GEMINI_API_KEY;
+      if (input && isInitialKey) input.type = 'password';
+      if (btn) {
+        btn.classList.toggle('hidden', isInitialKey);
+        if (!isInitialKey && input) btn.textContent = input.type === 'text' ? '숨김' : '보기';
+      }
+    }
+
     function openGeminiModal() {
-      document.getElementById('geminiApiKeyInput').value = AppState.aiEngine?.apiKey || '';
+      const input = document.getElementById('geminiApiKeyInput');
+      input.type = 'password';
+      input.value = AppState.aiEngine?.apiKey || '';
       const key = AppState.aiEngine?.apiKey || '';
+      syncApiKeyToggleVisibility(key);
       populateGeminiModelSelect(geminiModelListCache.key === key ? geminiModelListCache.ids : null, AppState.aiEngine?.model || GEMINI_AUTO);
       document.getElementById('geminiAutoOcrCheckbox').checked = AppState.aiEngine?.autoOcr !== false;
       const testResult = document.getElementById('geminiTestResult');
@@ -2789,12 +2966,18 @@
     function closeGeminiModal() {
       const input = document.getElementById('geminiApiKeyInput');
       if (input && input.value.trim()) persistGeminiApiKey(input.value);
+      if (input) input.type = 'password';
       document.getElementById('geminiSettingsModal').classList.add('hidden');
     }
 
     function toggleApiKeyVisibility() {
       const input = document.getElementById('geminiApiKeyInput');
+      if (!input || input.value.trim() === DEFAULT_GEMINI_API_KEY) {
+        syncApiKeyToggleVisibility();
+        return;
+      }
       input.type = input.type === 'password' ? 'text' : 'password';
+      syncApiKeyToggleVisibility(input.value);
     }
 
     // The API key is kept as soon as it is entered (typed/pasted, tested, or the dialog closed) — not only on
@@ -2813,6 +2996,7 @@
     function onGeminiApiKeyInput() {
       const key = document.getElementById('geminiApiKeyInput').value.trim();
       if (key) persistGeminiApiKey(key);
+      syncApiKeyToggleVisibility(key);
       const st = document.getElementById('geminiKeySavedHint');
       if (st) st.classList.toggle('hidden', !key);
     }
@@ -2829,6 +3013,7 @@
 
       try {
         localStorage.setItem('smartscore_gemini_api_key', key);
+        if (!key) localStorage.setItem(LS_DEFAULT_KEY_CLEARED, '1');
         localStorage.setItem('smartscore_gemini_model', model);
         localStorage.setItem('smartscore_gemini_auto_ocr', autoOcr ? 'true' : 'false');
       } catch (e) { console.warn('AI settings could not be stored:', e); }
@@ -2851,9 +3036,11 @@
         if (hasKey) {
           const m = AppState.aiEngine.model || GEMINI_AUTO;
           const good = AppState.aiEngine.lastGoodModel;
+          const rawName = (m === GEMINI_AUTO ? (good || '자동') : m).replace('gemini-', '');
+          const shortName = rawName.replace('-latest', '');
           textSpan.textContent = m === GEMINI_AUTO
-            ? `AI: ${good ? good.replace('gemini-', '') + ' (자동)' : '자동'}`
-            : `AI: ${m.replace('gemini-', '')}`;
+            ? (isPhoneLayout() ? `AI: ${shortName}` : `AI: ${good ? rawName + ' (자동)' : '자동'}`)
+            : `AI: ${isPhoneLayout() ? shortName : rawName}`;
           dotSpan.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
         } else {
           textSpan.textContent = 'AI 엔진 설정';
@@ -4678,32 +4865,58 @@ rubric이 없으면 null로 두세요.`;
         const crop = crops[`${item.vendorId}|${k}`];
         const current = reviewValueOf(s, k);
         const pick = (v, which, tag) => isBlank(v) || !isFinite(Number(v)) ? '' :
-          `<button type="button" onclick="reviewPick(${token}, ${i}, ${which})" data-review-pick="${which}" class="px-3 py-2 rounded-lg bg-indigo-700 text-white text-xs font-black whitespace-nowrap">${tag} ${Number(v)}</button>`;
+          `<button type="button" onclick="reviewPick(${token}, ${i}, ${which})" data-review-pick="${which}" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-black whitespace-nowrap">${tag} ${Number(v)}</button>`;
         const firstTag = s.source === 'gemini' && !s.edited ? '1차' : '현재 값';
         const readings = diff ? `1차 ${reviewShown(diff[0])} · 2차 ${reviewShown(diff[1])}`
-          : `${firstTag} ${reviewShown(current)} · 2차에서 다른 값 기록 없음`;
+          : (item.key ? `${firstTag} ${reviewShown(current)} · 2차에서 다른 값 기록 없음` : `${firstTag} ${reviewShown(current)}`);
         const grade = s.grades && s.grades[k];
-        return `<div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 min-w-0">
-          <div class="text-xs font-bold text-slate-200 break-words">${esc(reviewKeyLabel(k))}</div>
-          ${crop ? `<img src="${esc(crop)}" alt="원본 칸" onclick="openReviewPhoto(${token})" class="w-full ${item.key ? 'h-40' : 'h-20'} object-contain bg-white rounded-lg cursor-zoom-in" />`
-            : `<div class="text-[11px] text-amber-300">칸을 잘라내지 못했습니다. <button type="button" onclick="openReviewPhoto(${token})" data-review-nocrop class="underline font-bold">원본 전체를 확인하세요.</button></div>`}
-          <div class="text-[11px] text-slate-400 font-mono break-words" style="overflow-wrap:anywhere">${esc(readings)}</div>
-          <div class="flex flex-wrap items-center gap-2">
-            ${diff ? pick(diff[0], 0, '1차') + pick(diff[1], 1, '2차') : item.key ? pick(current, -1, firstTag) : ''}
-            <input type="number" inputmode="decimal" step="any" min="0" data-review-row="${i}" value="${esc(current)}" aria-label="${esc(reviewKeyLabel(k))} 직접 입력" placeholder="직접 입력"
-              class="w-28 bg-slate-900 border border-slate-600 rounded-lg px-2 py-2 text-sm text-white font-bold" onwheel="this.blur()"
-              onkeydown="reviewEnter(event, ${token})" ${item.key ? '' : `oninput="refreshReviewActions(${token})" onchange="reviewColumnChange(${token}, ${i})"`} />
-            ${!item.key && k === '__total' ? `<button type="button" onclick="reviewToggleTotalBlank(${token})" id="btnReviewTotalBlank" class="px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap">합계란 공란</button>` : ''}
-            ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">읽은 등급: ${gradeName(grade)}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
-          </div>${grade ? `<div class="text-[10px] text-slate-500 break-words">${GRADE_CLEAR_GUIDE}</div>` : ''}</div>`;
+
+        if (item.key) {
+          return `<div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-slate-100 break-words">${esc(reviewKeyLabel(k))}</div>
+              <div class="text-[11px] text-slate-400 font-mono whitespace-nowrap">${esc(readings)}</div>
+            </div>
+            ${crop ? `<img src="${esc(crop)}" alt="원본 칸" onclick="openReviewPhoto(${token})" class="w-full h-28 sm:h-36 object-contain bg-white rounded-lg cursor-zoom-in border border-slate-700" />`
+              : `<div class="text-[11px] text-amber-300">칸을 잘라내지 못했습니다. <button type="button" onclick="openReviewPhoto(${token})" data-review-nocrop class="underline font-bold">원본 전체를 확인하세요.</button></div>`}
+            <div class="flex flex-wrap items-center gap-2">
+              ${diff ? pick(diff[0], 0, '1차') + pick(diff[1], 1, '2차') : pick(current, -1, firstTag)}
+              <input type="number" inputmode="decimal" step="any" min="0" data-review-row="${i}" value="${esc(current)}" aria-label="${esc(reviewKeyLabel(k))} 직접 입력" placeholder="직접 입력"
+                class="w-24 bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-2 text-base text-white font-mono font-black text-center" onwheel="this.blur()"
+                onkeydown="reviewEnter(event, ${token})" />
+              ${grade ? `<span class="text-[11px] text-slate-400 whitespace-nowrap">읽은 등급: ${gradeName(grade)}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="text-[11px] underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button>` : ''}
+            </div>${grade ? `<div class="text-[10px] text-slate-500 break-words">${GRADE_CLEAR_GUIDE}</div>` : ''}</div>`;
+        }
+
+        // Column review (!item.key): compact horizontal row so all criteria + total fit cleanly on mobile screens
+        const isTotal = k === '__total';
+        return `<div class="p-2 rounded-xl ${isTotal ? 'bg-indigo-950/30 border border-indigo-500/40' : 'bg-slate-950 border border-slate-800'} space-y-1.5 min-w-0">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <div class="text-xs font-bold ${isTotal ? 'text-indigo-200' : 'text-slate-100'} truncate min-w-0">${esc(reviewKeyLabel(k))}</div>
+            <div class="text-[11px] text-slate-400 font-mono whitespace-nowrap flex-shrink-0">${esc(readings)}</div>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            ${crop
+              ? `<img src="${esc(crop)}" alt="원본 칸" onclick="openReviewPhoto(${token})" class="w-24 sm:w-28 h-11 object-contain bg-white rounded-lg cursor-zoom-in border border-slate-700 flex-shrink-0" />`
+              : `<button type="button" onclick="openReviewPhoto(${token})" data-review-nocrop class="px-2 py-1.5 rounded-lg bg-slate-900 border border-amber-500/40 text-[11px] text-amber-300 font-bold underline whitespace-nowrap flex-shrink-0">원본 보기</button>`}
+            <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+              ${diff ? pick(diff[0], 0, '1차') + pick(diff[1], 1, '2차') : ''}
+              ${isTotal ? `<button type="button" onclick="reviewToggleTotalBlank(${token})" id="btnReviewTotalBlank" class="px-2 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap">합계란 공란</button>` : ''}
+              <input type="number" inputmode="decimal" step="any" min="0" data-review-row="${i}" value="${esc(current)}" aria-label="${esc(reviewKeyLabel(k))} 직접 입력" placeholder="직접 입력"
+                class="w-16 sm:w-20 bg-slate-900 border border-slate-600 focus:border-indigo-500 rounded-lg px-1.5 py-1.5 text-base text-white font-mono font-black text-center outline-none" onwheel="this.blur()"
+                onkeydown="reviewEnter(event, ${token})" oninput="refreshReviewActions(${token})" onchange="reviewColumnChange(${token}, ${i})" />
+            </div>
+          </div>
+          ${grade ? `<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-400"><span>읽은 등급: ${gradeName(grade)}</span><button type="button" onclick="clearReviewGrade(${token}, ${i})" data-review-grade class="underline text-slate-300 whitespace-nowrap">등급을 잘못 읽음</button><span class="text-slate-500">${GRADE_CLEAR_GUIDE}</span></div>` : ''}
+        </div>`;
       }).join('');
 
-      const nav = 'py-2.5 px-1 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold';
-      const main = 'w-full h-full py-2.5 px-1 rounded-xl text-xs font-black disabled:opacity-40';
+      const nav = 'py-2 px-1 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold';
+      const main = 'w-full h-full py-2 px-1 rounded-xl text-xs font-black disabled:opacity-40';
       body.innerHTML = `
-        <div id="reviewInfo" class="text-xs text-amber-200 space-y-1 break-words" style="overflow-wrap:anywhere"></div>
-        <div class="${item.key ? 'space-y-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-2'}">${rows}</div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div id="reviewInfo" class="text-[11px] sm:text-xs text-amber-200 space-y-1 keep-all"></div>
+        <div class="${item.key ? 'space-y-2.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2'}">${rows}</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 pt-0.5">
           <button type="button" onclick="moveReview(-1)" id="btnReviewPrev" class="${nav}">◀ 이전</button>
           <button type="button" onclick="openReviewPhoto(${token})" id="btnReviewPhoto" class="${nav}">원본 전체 보기</button>
           <button type="button" onclick="moveReview(1)" id="btnReviewNext" class="${nav}">다음 ▶</button>
@@ -4744,10 +4957,10 @@ rubric이 없으면 null로 두세요.`;
       const unchecked = SSJudge.uncheckedReason(ev, s, st);
       const stateText = unchecked ? `원본 확인 필요 (${UNCHECKED_LABEL[unchecked]})` : st.statusLabel;
       document.getElementById('reviewInfo').innerHTML = `
-        ${messages.map(m => `<div>• ${esc(m)}</div>`).join('')}
-        ${s.review && s.review.note ? `<div class="font-bold">${esc(s.review.note)}</div>` : ''}
+        ${!item.key ? `<div class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 font-mono text-[11.5px] font-bold text-slate-100 keep-all">항목 합계 <span class="text-indigo-300">${st.calculatedSum}</span> / 적힌 총점 <span class="text-amber-300">${esc(st.totalBlank ? `(합계란 공란 · ${sumExampleText(st)})` : reviewShown(s.writtenTotal))}</span> · ${esc(stateText)}</div>` : ''}
+        <div class="space-y-0.5 leading-snug">${messages.map(m => `<div>• ${esc(m)}</div>`).join('')}</div>
+        ${s.review && s.review.note ? `<div class="font-bold text-amber-100">${esc(s.review.note)}</div>` : ''}
         ${suggestions.length ? `<div id="reviewSuggestions" class="text-slate-300"><div class="font-bold text-amber-300">수정 후보 (자동 적용하지 않음 · 원본 확인 필요)</div>${suggestions.map(t => `<div>- ${esc(t)}</div>`).join('')}</div>` : ''}
-        ${!item.key ? `<div class="font-mono text-slate-200">항목 합계 ${st.calculatedSum} / 적힌 총점 ${esc(st.totalBlank ? `(합계란 공란 · ${sumExampleText(st)})` : reviewShown(s.writtenTotal))} — 현재 상태: ${esc(stateText)}</div>` : ''}
         ${gradeConflict ? `<div id="reviewGradeGuide" class="text-rose-200 font-bold">등급·점수 불일치(${esc(st.gradeItems.join(', '))}): 먼저 원본의 등급을 확인하세요. ${GRADE_CLEAR_GUIDE} 원본에 그 등급이 실제로 적혀 있을 때만 예외 승인합니다.</div>` : ''}
         ${totalMissing ? `<div class="text-rose-300 font-bold">${TOTAL_MISSING_MSG}</div>` : ''}
         ${!item.key && (st.emptyItems.length || st.hasOverMax) ? '<div class="text-rose-300 font-bold">빈칸이나 배점 초과를 먼저 수정해야 확인할 수 있습니다.</div>' : ''}
@@ -4768,7 +4981,7 @@ rubric이 없으면 null로 두세요.`;
       const exception = !!s.confirmed && (type === 'mismatch' || type === 'grade');
       const blank = document.getElementById('btnReviewTotalBlank');
       blank.setAttribute('aria-pressed', String(!!s.totalBlank));
-      blank.className = `px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap ${s.totalBlank ? 'bg-slate-500 text-white' : 'bg-slate-800 text-slate-300'}`;
+      blank.className = `px-2 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${s.totalBlank ? 'bg-slate-500 text-white' : 'bg-slate-800 text-slate-300'}`;
       document.querySelector(`#reviewBody [data-review-row="${keys.indexOf('__total')}"]`).placeholder = s.totalBlank ? '공란' : '직접 입력';
       const column = document.getElementById('btnReviewColumn');
       column.classList.toggle('hidden', exception);
@@ -5183,11 +5396,20 @@ rubric이 없으면 null로 두세요.`;
     function isPhoneLayout() { return !!(PHONE_MQ && PHONE_MQ.matches); }
     if (PHONE_MQ) {
       const onFlip = () => {
+        updateAiEngineHeaderBadge();
         if (AppState.currentStep === 3) renderStep3();
         else if (AppState.currentStep === 4) renderStep4();
       };
       if (PHONE_MQ.addEventListener) PHONE_MQ.addEventListener('change', onFlip); else if (PHONE_MQ.addListener) PHONE_MQ.addListener(onFlip);
     }
+    let _resizeRenderTimer = null;
+    window.addEventListener('resize', () => {
+      if (AppState.currentStep !== 4) return;
+      clearTimeout(_resizeRenderTimer);
+      _resizeRenderTimer = setTimeout(() => {
+        if (AppState.currentStep === 4) renderStep4MatrixTable(calculateFinalAggregation());
+      }, 120);
+    });
 
     function renderStep3() {
       ensureActiveSelection();
@@ -5774,7 +5996,7 @@ rubric이 없으면 null로 두세요.`;
         return `<span class="text-[10px] text-slate-500 text-center leading-tight px-1">${src2 ? `${src2}: 읽지 못함` : '원본 조각 없음'}<br/><span class="text-indigo-600 font-bold">탭하여 원본 사진 보기</span></span>`;
       };
       const cropBox = (key, rawText, title) => `
-        <button type="button" onclick="viewEvaluatorSheetPhoto('${esc(evaluatorId)}')" class="w-full sm:w-36 h-14 bg-white rounded-xl border border-slate-600 flex items-center justify-center overflow-hidden flex-shrink-0" title="${title} — 탭하면 원본 사진 전체를 봅니다">
+        <button type="button" onclick="viewEvaluatorSheetPhoto('${esc(evaluatorId)}')" class="w-24 sm:w-32 h-11 sm:h-12 bg-white rounded-xl border border-slate-600 flex items-center justify-center overflow-hidden flex-shrink-0" title="${title} — 탭하면 원본 사진 전체를 봅니다">
           ${cropHtml(key, rawText)}
         </button>`;
 
@@ -5790,7 +6012,7 @@ rubric이 없으면 null로 두세요.`;
         const gradeBad = st.gradeItems.includes(crit.name);
 
         const row = document.createElement('div');
-        row.className = `p-3 sm:p-3.5 rounded-2xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
+        row.className = `p-2.5 sm:p-3.5 rounded-2xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
           isOverMax || blank ? 'bg-rose-950/40 border-2 border-rose-500'
             : unrev ? 'bg-amber-950/20 border-2 border-amber-500/50' : 'bg-slate-900 border-slate-800 hover:border-slate-700'}`;
 
@@ -5798,7 +6020,7 @@ rubric이 없으면 null로 두세요.`;
           <div class="flex-1 min-w-0 sm:min-w-[160px]">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-[10px] font-mono font-bold text-slate-500 flex-shrink-0">#${idx + 1}</span>
-              <span class="text-xs font-bold text-slate-200 truncate min-w-0">${esc(crit.name)}</span>
+              <span class="text-xs font-bold text-slate-100 truncate min-w-0">${esc(crit.name)}</span>
               ${unrev ? `<span class="flex-shrink-0 whitespace-nowrap text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black">${unrev === 'fix' ? '추정 보정' : (unrev === 'ai' ? 'AI 판독' : 'OCR 추정')}</span>` : ''}
             </div>
             <div class="text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">만점 한도: <span class="font-mono font-bold text-slate-300">${crit.maxScore}점</span>${set.length ? ` · 수 ${set[0]} / 우 ${set[1]}` : ''}</div>
@@ -5811,21 +6033,23 @@ rubric이 없으면 null로 두세요.`;
             </div>` : ''}
           </div>
 
-          <div class="flex items-center gap-2 w-full sm:w-auto">
-            ${cropBox(`${vendorId}|${crit.id}`, vendorScore.rawItems && vendorScore.rawItems[crit.id], '원본 손글씨 조각')}
-            <span class="hidden sm:inline text-slate-600 text-xs">➔</span>
-          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+            <div class="flex items-center gap-2 flex-shrink-0">
+              ${cropBox(`${vendorId}|${crit.id}`, vendorScore.rawItems && vendorScore.rawItems[crit.id], '원본 손글씨 조각')}
+              <span class="hidden sm:inline text-slate-600 text-xs">➔</span>
+            </div>
 
-          <div class="flex items-center gap-1.5 flex-nowrap self-end sm:self-auto">
-            ${set.length ? `
-              <button onclick="applyGrade('${evaluatorId}', '${vendorId}', '${crit.id}', 'su')" class="px-2.5 h-8 rounded-lg ${score === set[0] ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-xs font-black whitespace-nowrap active:scale-95 transition">수 ${set[0]}</button>
-              <button onclick="applyGrade('${evaluatorId}', '${vendorId}', '${crit.id}', 'woo')" class="px-2.5 h-8 rounded-lg ${score === set[1] ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-xs font-black whitespace-nowrap active:scale-95 transition">우 ${set[1]}</button>` : ''}
-            <button onclick="stepScore('${evaluatorId}', '${vendorId}', '${crit.id}', -1)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">-</button>
-            <input type="text" inputmode="decimal" autocomplete="off" data-fkey="o|${esc(evaluatorId)}|${esc(vendorId)}|${esc(crit.id)}" value="${score}" placeholder="입력"
-                   oninput="handleScoreChange('${evaluatorId}', '${vendorId}', '${crit.id}', this.value)"
-                   class="w-16 bg-slate-950 border ${isOverMax || blank ? 'border-rose-500 text-rose-300 font-black' : 'border-slate-700 text-indigo-300'} font-mono font-black text-center text-sm rounded-xl py-1.5 outline-none focus:border-indigo-500" />
-            <button onclick="stepScore('${evaluatorId}', '${vendorId}', '${crit.id}', 1)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">+</button>
-            <span class="text-xs text-slate-500 font-mono">점</span>
+            <div class="flex items-center gap-1 flex-wrap justify-end">
+              ${set.length ? `
+                <button onclick="applyGrade('${evaluatorId}', '${vendorId}', '${crit.id}', 'su')" class="px-2 h-8 rounded-lg ${score === set[0] ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-xs font-black whitespace-nowrap active:scale-95 transition">수 ${set[0]}</button>
+                <button onclick="applyGrade('${evaluatorId}', '${vendorId}', '${crit.id}', 'woo')" class="px-2 h-8 rounded-lg ${score === set[1] ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-xs font-black whitespace-nowrap active:scale-95 transition">우 ${set[1]}</button>` : ''}
+              <button onclick="stepScore('${evaluatorId}', '${vendorId}', '${crit.id}', -1)" class="w-7 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">-</button>
+              <input type="text" inputmode="decimal" autocomplete="off" data-fkey="o|${esc(evaluatorId)}|${esc(vendorId)}|${esc(crit.id)}" value="${score}" placeholder="입력"
+                     oninput="handleScoreChange('${evaluatorId}', '${vendorId}', '${crit.id}', this.value)"
+                     class="w-14 sm:w-16 bg-slate-950 border ${isOverMax || blank ? 'border-rose-500 text-rose-300 font-black' : 'border-slate-700 text-indigo-300'} font-mono font-black text-center text-sm rounded-xl py-1.5 outline-none focus:border-indigo-500" />
+              <button onclick="stepScore('${evaluatorId}', '${vendorId}', '${crit.id}', 1)" class="w-7 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">+</button>
+              <span class="text-xs text-slate-500 font-mono">점</span>
+            </div>
           </div>
         `;
         container.appendChild(row);
@@ -5834,7 +6058,7 @@ rubric이 없으면 null로 두세요.`;
       const totalBad = st.hasEmpty && !st.totalBlank && (isBlank(vendorScore.writtenTotal)) || st.isMismatch || (st.totalBlank && !blankTotalConfirmed(st));
       const unreadSheet = SSJudge.uncheckedReason(AppState.evaluators.find(e => e.id === evaluatorId), vendorScore, st) === 'unread';
       const totalRow = document.createElement('div');
-      totalRow.className = `p-3 sm:p-4 rounded-2xl border-2 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
+      totalRow.className = `p-2.5 sm:p-4 rounded-2xl border-2 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
         totalBad ? 'bg-rose-950/60 border-rose-500 shadow-xl' : 'bg-indigo-950/20 border-indigo-500/40'}`;
       const writtenVal = (isBlank(vendorScore.writtenTotal) || isNaN(parseFloat(vendorScore.writtenTotal))) ? '' : parseFloat(vendorScore.writtenTotal);
       totalRow.innerHTML = `
@@ -5852,19 +6076,21 @@ rubric이 없으면 null로 두세요.`;
           <p class="text-[11px] text-slate-400 mt-0.5">평가위원이 종이에 적은 총점입니다. 종이의 합계란이 비어 있으면 [합계란 공란]을 켜세요.</p>
         </div>
 
-        <div class="flex items-center gap-2 w-full sm:w-auto">
-          ${cropBox(`${vendorId}|__total`, vendorScore.rawTotal !== undefined ? vendorScore.rawTotal : (vendorScore.source === 'gemini' && !st.totalBlank ? vendorScore.writtenTotal : undefined), '총점 손글씨 조각')}
-          <span class="hidden sm:inline text-slate-600 text-xs">➔</span>
-        </div>
+        <div class="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+          <div class="flex items-center gap-2 flex-shrink-0">
+            ${cropBox(`${vendorId}|__total`, vendorScore.rawTotal !== undefined ? vendorScore.rawTotal : (vendorScore.source === 'gemini' && !st.totalBlank ? vendorScore.writtenTotal : undefined), '총점 손글씨 조각')}
+            <span class="hidden sm:inline text-slate-600 text-xs">➔</span>
+          </div>
 
-        <div class="flex items-center gap-1.5 flex-nowrap self-end sm:self-auto">
-          <button onclick="toggleTotalBlank('${evaluatorId}', '${vendorId}')" class="px-2.5 h-8 rounded-lg ${st.totalBlank ? 'bg-slate-500 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-xs font-bold active:scale-95 transition">합계란 공란</button>
-          <button onclick="stepTotalScore('${evaluatorId}', '${vendorId}', -1)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">-</button>
-          <input type="text" inputmode="decimal" autocomplete="off" data-fkey="ot|${esc(evaluatorId)}|${esc(vendorId)}" value="${writtenVal}" placeholder="${st.totalBlank ? '공란' : '총점'}"
-                 oninput="handleWrittenTotalChange('${evaluatorId}', '${vendorId}', this.value)"
-                 class="w-20 bg-slate-950 border ${totalBad ? 'border-rose-500 text-rose-300 font-black' : 'border-emerald-500 text-emerald-300'} font-mono font-black text-center text-base rounded-xl py-1.5 outline-none" />
-          <button onclick="stepTotalScore('${evaluatorId}', '${vendorId}', 1)" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">+</button>
-          <span class="text-xs text-slate-400 font-mono font-bold">점</span>
+          <div class="flex items-center gap-1 flex-wrap justify-end">
+            <button onclick="toggleTotalBlank('${evaluatorId}', '${vendorId}')" class="px-2 h-8 rounded-lg ${st.totalBlank ? 'bg-slate-500 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} text-[11px] font-bold active:scale-95 transition whitespace-nowrap">합계란 공란</button>
+            <button onclick="stepTotalScore('${evaluatorId}', '${vendorId}', -1)" class="w-7 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">-</button>
+            <input type="text" inputmode="decimal" autocomplete="off" data-fkey="ot|${esc(evaluatorId)}|${esc(vendorId)}" value="${writtenVal}" placeholder="${st.totalBlank ? '공란' : '총점'}"
+                   oninput="handleWrittenTotalChange('${evaluatorId}', '${vendorId}', this.value)"
+                   class="w-16 sm:w-20 bg-slate-950 border ${totalBad ? 'border-rose-500 text-rose-300 font-black' : 'border-emerald-500 text-emerald-300'} font-mono font-black text-center text-base rounded-xl py-1.5 outline-none" />
+            <button onclick="stepTotalScore('${evaluatorId}', '${vendorId}', 1)" class="w-7 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-black text-sm flex items-center justify-center active:scale-95 transition">+</button>
+            <span class="text-xs text-slate-400 font-mono font-bold">점</span>
+          </div>
         </div>
       `;
       container.appendChild(totalRow);
@@ -6104,6 +6330,9 @@ rubric이 없으면 null로 두세요.`;
       renderStep4Kpis(results);
       renderStep4MatrixTable(results);
       populatePrintablePdfTemplate(results);
+      if (canExport() && canShareAnyFile()) {
+        prewarmReportAssets().catch(() => { /* fallback handled on click */ });
+      }
     }
 
     function renderStep4EngineBanner() {
@@ -6112,11 +6341,12 @@ rubric이 없으면 null로 두세요.`;
       const t = step4Tally();
       const key = hasGeminiKey();
       el.innerHTML = `
-        <div class="flex items-center gap-2.5">
-          <span class="w-2.5 h-2.5 rounded-full ${key ? 'bg-purple-400' : 'bg-slate-500'}"></span>
-          <div>
-            <span class="text-xs font-bold text-white">${key ? 'AI 판독 사용 설정됨 (Gemini)' : 'AI 키 미설정 — 로컬 OCR 추정 + 수동 확인 모드'}</span>
-            <span class="text-[11px] text-purple-300 ml-1.5">입력 출처: AI ${t.bySource.gemini} · 로컬 OCR ${t.bySource['local-ocr']} · 수동/샘플 ${t.bySource.manual} 슬롯 (기계 판독값은 합계 교차검증 또는 사람 확인을 거쳐야 확정됩니다)</span>
+        <div class="flex items-start sm:items-center gap-2 keep-all">
+          <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full mt-1 sm:mt-0 flex-shrink-0 ${key ? 'bg-purple-400' : 'bg-slate-500'}"></span>
+          <div class="min-w-0 flex-1 text-[11px] sm:text-xs leading-snug">
+            <span class="font-bold text-white">${key ? 'AI 판독 (Gemini)' : 'AI 키 미설정 — 로컬 OCR + 수동'}</span>
+            <span class="text-purple-300 ml-1">AI ${t.bySource.gemini} · OCR ${t.bySource['local-ocr']} · 수동 ${t.bySource.manual}</span>
+            <span class="hidden sm:inline text-slate-400 ml-1">(기계 판독값은 합계 교차검증 또는 사람 확인을 거쳐야 확정됩니다)</span>
           </div>
         </div>`;
     }
@@ -6133,16 +6363,16 @@ rubric이 없으면 null로 두세요.`;
       const cardsData = [
         { label: '평가위원 총원', val: `${AppState.evaluators.length}명`, sub: t.unreg > 0 ? `⚠️ ${t.unreg}명 미등록 (집계 제외)${t.excluded ? ` · 제외 ${t.excluded}명` : ''}` : excludedSub || '전원 등록 완료', color: 'blue' },
         { label: '정상 검수율', val: `${t.slots ? Math.round((t.valid / t.slots) * 100) : 0}%`, sub: `${t.valid} / ${t.slots} 슬롯 완료${t.unconfirmed ? ` · ⚠️ 확인필요 ${t.unconfirmed}` : ''}`, color: 'emerald' },
-        { label: provisional ? (top.length > 1 ? '잠정 공동 1위' : '잠정 1위 제안사') : (top.length > 1 ? '공동 1위 제안사' : '최종 1위 제안사'), val: top.length ? top.map(v => v.code).join(', ') : '-', sub: top.length ? top.map(v => vendorDisplayName(v)).join(', ') : '집계 가능한 점수 없음', color: 'amber' },
+        { label: provisional ? (top.length > 1 ? '잠정 공동 1위' : '잠정 1위 제안사') : (top.length > 1 ? '공동 1위 제안사' : '최종 1위 제안사'), val: top.length ? top.map(v => `${v.code} ${vendorDisplayName(v)}`).join(', ') : '-', sub: top.length ? (top.length > 1 ? '공동 1위' : '최종 1위') : '집계 가능한 점수 없음', color: 'amber' },
         { label: provisional ? '잠정 1위 절사평균' : '1위 절사평균', val: top.length ? `${results[top[0].id].trimmedMean}점` : '-', sub: top.length && results[top[0].id].trimmedApplied ? '최고·최저 제외' : '3명 미만 — 단순 평균', color: 'indigo' }
       ];
       cardsData.forEach(c => {
         const div = document.createElement('div');
-        div.className = 'bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-sm space-y-1 min-w-0';
+        div.className = 'bg-slate-900 border border-slate-800 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-sm space-y-0.5 sm:space-y-1 min-w-0';
         div.innerHTML = `
           <div class="text-[11px] text-slate-400 font-bold whitespace-nowrap truncate">${c.label}</div>
-          <div class="text-lg sm:text-2xl font-black font-mono text-white whitespace-nowrap truncate">${esc(c.val)}</div>
-          <div class="text-[10px] ${c.sub.includes('⚠️') ? 'text-rose-400 font-bold' : 'text-slate-500'} font-medium truncate">${esc(c.sub)}</div>`;
+          <div class="text-base sm:text-2xl font-black font-mono text-white whitespace-nowrap truncate">${esc(c.val)}</div>
+          <div class="text-[10px] ${c.sub.includes('⚠️') ? 'text-rose-400 font-bold' : 'text-slate-400'} font-medium truncate">${esc(c.sub)}</div>`;
         container.appendChild(div);
       });
     }
@@ -6182,6 +6412,20 @@ rubric이 없으면 null로 두세요.`;
       return `<span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20">${label}</span>`;
     }
 
+    let step4MatrixViewMode = 'fit'; // 'fit' = 화면 맞춤 한눈에, 'large' = 큰 글씨 스크롤
+    function setStep4MatrixMode(mode) {
+      step4MatrixViewMode = mode === 'large' ? 'large' : 'fit';
+      const fitBtn = document.getElementById('btnMatrixFit');
+      const largeBtn = document.getElementById('btnMatrixLarge');
+      if (fitBtn && largeBtn) {
+        const on = 'px-2 py-0.5 rounded-md text-[10px] font-bold transition bg-indigo-600 text-white';
+        const off = 'px-2 py-0.5 rounded-md text-[10px] font-bold transition text-slate-400';
+        fitBtn.className = step4MatrixViewMode === 'fit' ? on : off;
+        largeBtn.className = step4MatrixViewMode === 'large' ? on : off;
+      }
+      renderStep4MatrixTable(calculateFinalAggregation());
+    }
+
     function renderStep4MatrixTable(results) {
       const criteria = AppState.settings.criteria;
       const table = document.getElementById('matrixPreviewTable');
@@ -6201,88 +6445,140 @@ rubric이 없으면 null로 두세요.`;
         warningBanner.classList.add('hidden');
       }
 
-      // Phone: no NO column, tighter padding, value and badge stacked, short status labels — so the table fits the
-      // screen width (with 2–3 vendors) and nothing wraps one character per line.
       const P = isPhoneLayout();
-      const pad = P ? 'py-2 px-1.5' : 'py-3 px-3';
+      const fitMode = P && step4MatrixViewMode === 'fit';
+      const largeMobile = P && step4MatrixViewMode === 'large';
+      const scrollWrap = document.getElementById('matrixTableScrollWrap');
+      const containerW = (scrollWrap && scrollWrap.clientWidth) || Math.max(300, Math.min(window.innerWidth || 360, document.documentElement.clientWidth || 360) - 24);
+      const V = Math.max(1, vendors.length);
+      const E = evaluators.length;
+
+      // Mobile fit mode calculates column budget & font sizes from viewport width and vendor count
+      let evColW = 54, vColW = 60, rowPadY = 'py-1.5', cellPadX = 'px-1', scoreSize = 'text-[12px]', hdrSize = 'text-[11.5px]';
+      let showUnit = true, badgeMode = 'inline', useFixed = false, useStickyEv = false;
+
+      if (fitMode) {
+        if (V <= 3) {
+          evColW = 76; scoreSize = 'text-[13px]'; hdrSize = 'text-xs'; rowPadY = E >= 9 ? 'py-1.5' : 'py-2'; cellPadX = 'px-1.5';
+          showUnit = true; badgeMode = 'inline';
+        } else if (V === 4) {
+          evColW = 62; scoreSize = 'text-[12.5px]'; hdrSize = 'text-[11.5px]'; rowPadY = E >= 9 ? 'py-1' : 'py-1.5'; cellPadX = 'px-1';
+          showUnit = containerW >= 380; badgeMode = 'short';
+        } else if (V === 5) {
+          evColW = 52; scoreSize = 'text-[12px]'; hdrSize = 'text-[11.5px]'; rowPadY = E >= 9 ? 'py-1' : 'py-1.5'; cellPadX = 'px-0.5';
+          showUnit = false; badgeMode = 'short';
+        } else {
+          evColW = 48; scoreSize = 'text-[11.5px]'; hdrSize = 'text-[11px]'; rowPadY = E >= 9 ? 'py-1' : 'py-1.5'; cellPadX = 'px-0.5';
+          showUnit = false; badgeMode = 'micro';
+        }
+        vColW = Math.floor((containerW - evColW) / V);
+        if (vColW >= 46) {
+          useFixed = true;
+        } else {
+          vColW = 50;
+          useStickyEv = true;
+        }
+      } else if (largeMobile) {
+        evColW = 84; vColW = 78; rowPadY = 'py-2.5'; cellPadX = 'px-2'; scoreSize = 'text-[13.5px]'; hdrSize = 'text-xs';
+        showUnit = true; badgeMode = 'inline'; useStickyEv = V >= 4;
+      }
+
+      const unitHint = document.getElementById('matrixUnitHint');
+      if (unitHint) unitHint.classList.toggle('hidden', !(fitMode && !showUnit));
+
+      const pad = P ? `${rowPadY} ${cellPadX}` : 'py-3 px-3';
       const lblColspan = P ? 1 : 2;
-      table.className = `w-full text-xs text-left border-collapse${P ? ' text-[11px]' : ''}`;
+      table.className = `w-full text-left border-collapse tabular-nums ${fitMode ? (useFixed ? 'table-fixed' : '') : largeMobile ? 'text-[13px]' : 'text-xs'}`;
+
+      const colgroup = fitMode && useFixed
+        ? `<colgroup><col style="width:${evColW}px">${vendors.map(() => `<col style="width:${((100 - (evColW / containerW) * 100) / V).toFixed(2)}%">`).join('')}</colgroup>`
+        : '';
+
+      const stickyHdrCls = useStickyEv ? 'matrix-sticky-col bg-slate-950' : '';
+      const stickyCellStyle = (bgCls) => useStickyEv ? `matrix-sticky-col ${bgCls}` : '';
 
       let thead = `
         <thead>
-          <tr class="bg-slate-950 text-slate-400 font-bold border-b border-slate-800">
+          <tr class="bg-slate-950 text-slate-300 font-bold border-b border-slate-800">
             ${P ? '' : '<th class="py-3 px-3 text-center w-12">NO</th>'}
-            <th class="${P ? 'py-2 px-2' : 'py-3 px-4 min-w-[150px]'} whitespace-nowrap">평가위원</th>
-            ${vendors.map(v => `<th class="${pad} text-center whitespace-nowrap ${P ? '' : 'min-w-[110px]'}">${P ? esc(vendorDisplayName(v)) : `${esc(v.code)} ${esc(vendorDisplayName(v))}`}</th>`).join('')}
+            <th class="${P ? `${rowPadY} px-1.5 ${hdrSize}` : 'py-3 px-4 min-w-[150px]'} whitespace-nowrap ${stickyHdrCls}" ${useStickyEv ? `style="min-width:${evColW}px"` : ''}>${fitMode && V >= 5 ? '위원' : '평가위원'}</th>
+            ${vendors.map(v => `<th class="${pad} text-center whitespace-nowrap ${P ? hdrSize : 'min-w-[110px]'} truncate" ${useStickyEv ? `style="min-width:${vColW}px"` : ''} title="${esc(v.code + ' ' + vendorDisplayName(v))}">${P ? esc(vendorDisplayName(v)) : `${esc(v.code)} ${esc(vendorDisplayName(v))}`}</th>`).join('')}
             ${P ? '' : '<th class="py-3 px-3 text-center whitespace-nowrap w-28">검수 상태</th>'}
           </tr>
         </thead>`;
 
-      // value + badge: side by side on wide screens, stacked on phones
-      const valBadge = (main, badge, boxCls) => `<span class="${P ? 'inline-flex flex-col items-center gap-0.5' : ''} px-2 py-0.5 rounded font-black whitespace-nowrap ${boxCls}">${main}${badge ? ` <span class="text-[9px] px-1 py-0.5 rounded font-black whitespace-nowrap ${badge[1]}">${badge[0]}</span>` : ''}</span>`;
+      const valBadge = (main, badge, boxCls) => `<span class="${P ? 'inline-flex flex-col items-center gap-0.5' : ''} px-1.5 py-0.5 rounded font-black whitespace-nowrap ${boxCls}">${main}${badge ? ` <span class="text-[9px] px-1 py-0.5 rounded font-black whitespace-nowrap ${badge[1]}">${badge[0]}</span>` : ''}</span>`;
 
-      let tbody = '<tbody class="divide-y divide-slate-800">';
+      let tbody = '<tbody class="divide-y divide-slate-800/80">';
       evaluators.forEach((ev, idx) => {
         const isRegistered = ev.hasImage && !ev.excluded;
-        const missing = !isRegistered && !ev.excluded;           // 빨간 표시는 처리하지 않은 미등록에만 한다
+        const missing = !isRegistered && !ev.excluded;
         let rowBad = missing;
 
         const vendorCells = vendors.map(v => {
           const s = AppState.scores[ev.id]?.[v.id];
           const st = evaluateScoreStatus(s, criteria);
           const val = st.calculatedSum;
-          if (ev.excluded) return `<td class="${pad} text-center bg-slate-950/60">${valBadge('제외', null, 'text-[11px] text-slate-400 bg-slate-800 border border-slate-600')}</td>`;
+          const unit = showUnit ? '점' : '';
+          if (ev.excluded) return `<td class="${pad} text-center bg-slate-950/60">${valBadge('제외', null, 'text-[10.5px] text-slate-400 bg-slate-800 border border-slate-600')}</td>`;
           if (!isRegistered) {
-            return `<td class="${pad} text-center bg-rose-950/70 border-2 border-rose-500/80">
-              ${valBadge(P ? '미등록' : '미등록 (집계 제외)', null, 'text-[11px] text-rose-300 bg-rose-900/60 border border-rose-500')}</td>`;
+            return `<td class="${pad} text-center bg-rose-950/70 border border-rose-500/80">
+              ${valBadge(P ? '미등록' : '미등록 (집계 제외)', null, 'text-[10.5px] text-rose-300 bg-rose-900/60 border border-rose-500')}</td>`;
           }
           if (!st.isValid && st.statusType !== 'unconfirmed') rowBad = true;
           if (st.emptyItems.length) {
-            return `<td class="${pad} text-center bg-rose-950/80 border-2 border-rose-500 shadow-sm">
-              ${valBadge('빈값', [P ? '집계 제외' : '오류·집계 제외', 'bg-rose-600 text-white'], 'text-[11px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
+            return `<td class="${pad} text-center bg-rose-950/80 border border-rose-500 shadow-sm">
+              ${valBadge('빈값', [P ? '제외' : '오류·집계 제외', 'bg-rose-600 text-white'], 'text-[10.5px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
           }
           if (st.hasZero) {
-            return `<td class="${pad} text-center bg-amber-950/60 border-2 border-amber-500 shadow-sm">
-              ${valBadge(`${val}점`, ['점검필요', 'bg-amber-500 text-slate-950'], 'text-[11px] text-amber-200 bg-amber-900/80 border border-amber-400')}</td>`;
+            return `<td class="${pad} text-center bg-amber-950/60 border border-amber-500 shadow-sm">
+              ${valBadge(`${val}${unit}`, ['점검', 'bg-amber-500 text-slate-950'], 'text-[10.5px] text-amber-200 bg-amber-900/80 border border-amber-400')}</td>`;
           }
           if (st.statusType === 'totalBlank') {
-            return `<td class="${pad} text-center bg-rose-950/80 border-2 border-rose-500 shadow-sm">
-              ${valBadge(`${val}점`, [P ? '공란' : '합계란 공란 (합산 예시)', 'bg-rose-600 text-white'], 'text-[11px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
+            return `<td class="${pad} text-center bg-rose-950/80 border border-rose-500 shadow-sm">
+              ${valBadge(`${val}${unit}`, [P ? '공란' : '합계란 공란 (합산 예시)', 'bg-rose-600 text-white'], 'text-[10.5px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
           }
           if (st.statusType === 'unconfirmed') {
-            return `<td class="${pad} text-center bg-amber-950/40 border-2 border-amber-500/70 shadow-sm">
-              ${valBadge(`${val}점`, ['확인필요', 'bg-amber-500 text-slate-950'], 'text-[11px] text-amber-200 bg-amber-900/60 border border-amber-400')}</td>`;
+            return `<td class="${pad} text-center bg-amber-950/40 border border-amber-500/70 shadow-sm">
+              ${valBadge(`${val}${unit}`, ['확인', 'bg-amber-500 text-slate-950'], 'text-[10.5px] text-amber-200 bg-amber-900/60 border border-amber-400')}</td>`;
           }
           if (!st.isValid) {
-            return `<td class="${pad} text-center bg-rose-950/80 border-2 border-rose-500 shadow-sm">
-              ${valBadge(`${val}점`, ['점검필요', 'bg-rose-600 text-white'], 'text-[11px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
+            return `<td class="${pad} text-center bg-rose-950/80 border border-rose-500 shadow-sm">
+              ${valBadge(`${val}${unit}`, ['점검', 'bg-rose-600 text-white'], 'text-[10.5px] text-rose-200 bg-rose-900 border border-rose-400')}</td>`;
           }
           const isMax = results[v.id].maxEvaluatorId === ev.id;
           const isMin = results[v.id].minEvaluatorId === ev.id;
-          let badge = '', cellClass = 'font-mono text-center font-bold whitespace-nowrap';
-          const bcls = P ? 'block mx-auto w-fit mt-0.5' : 'ml-1';
+          let badge = '', cellClass = `font-mono text-center font-bold whitespace-nowrap ${P ? scoreSize : 'text-xs'}`;
           if (isMax) {
-            badge = `<span class="${bcls} text-[9px] bg-blue-500/20 text-blue-300 border border-blue-500/30 px-1 py-0.5 rounded font-black">MAX</span>`;
-            cellClass += ' bg-blue-950/40 text-blue-200';
+            const lbl = fitMode ? (badgeMode === 'micro' ? 'M' : badgeMode === 'short' ? '최고' : 'MAX') : 'MAX';
+            badge = `<span class="ml-0.5 text-[8.5px] bg-blue-500/30 text-blue-200 border border-blue-400/40 px-1 py-0.5 rounded font-black align-middle">${lbl}</span>`;
+            cellClass += ' bg-blue-950/50 text-blue-100 ring-1 ring-inset ring-blue-500/40';
           } else if (isMin) {
-            badge = `<span class="${bcls} text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/30 px-1 py-0.5 rounded font-black">MIN</span>`;
-            cellClass += ' bg-rose-950/40 text-rose-200';
+            const lbl = fitMode ? (badgeMode === 'micro' ? 'm' : badgeMode === 'short' ? '최저' : 'MIN') : 'MIN';
+            badge = `<span class="ml-0.5 text-[8.5px] bg-rose-500/30 text-rose-200 border border-rose-400/40 px-1 py-0.5 rounded font-black align-middle">${lbl}</span>`;
+            cellClass += ' bg-rose-950/50 text-rose-100 ring-1 ring-inset ring-rose-500/40';
           } else {
-            cellClass += ' text-slate-300';
+            cellClass += ' text-slate-200';
           }
-          return `<td class="${pad} ${cellClass}">${val}점${badge}</td>`;
+          return `<td class="${pad} ${cellClass}">${val}${unit}${badge}</td>`;
         }).join('');
 
-        const nameCell = P
-          ? `<td class="py-2 px-2 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-200'}">
-               <div class="whitespace-nowrap">평가위원 ${esc(ev.code)}</div>
-               <div class="text-[10px] font-semibold ${missing ? 'text-rose-400' : 'text-slate-400'} truncate max-w-[84px]">${ev.excluded ? '집계 제외' : ev.realName ? esc(ev.realName) : (isRegistered ? '-' : '미등록')}</div>
-               ${(() => { const n = evaluatorNoteHtml(ev, vendors, criteria, true); return isRegistered && !/>완료</.test(n) ? `<div class="mt-0.5">${n}</div>` : ''; })()}
-             </td>`
-          : `<td class="py-3 px-4 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-200'}">
+        let nameCell;
+        if (P) {
+          const noteHtml = (() => { const n = evaluatorNoteHtml(ev, vendors, criteria, true); return isRegistered && !/>완료</.test(n) ? `<div class="mt-0.5">${n}</div>` : ''; })();
+          const subLine = ev.excluded ? '제외' : ev.realName ? esc(ev.realName) : (!isRegistered ? '미등록' : '');
+          const shortTitle = fitMode && V >= 5 ? `위원 ${esc(ev.code)}` : `평가위원 ${esc(ev.code)}`;
+          nameCell = `<td class="${rowPadY} px-1.5 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-100'} ${stickyCellStyle('bg-slate-900')}">
+               <div class="whitespace-nowrap ${fitMode && V >= 6 ? 'text-[11px]' : 'text-[11.5px]'} leading-tight">${shortTitle}</div>
+               ${subLine ? `<div class="text-[10px] font-semibold ${missing ? 'text-rose-400' : 'text-slate-400'} truncate leading-tight">${subLine}</div>` : ''}
+               ${noteHtml}
+             </td>`;
+        } else {
+          nameCell = `<td class="py-3 px-4 font-bold ${missing ? 'text-rose-300' : ev.excluded ? 'text-slate-400' : 'text-slate-200'}">
               ${esc(ev.mappedName)}
               ${!isRegistered ? `<span class="ml-1 text-[9px] ${missing ? 'text-rose-400' : 'text-slate-400'} font-black">${ev.excluded ? '(제외)' : '(미등록)'}</span>` : ''}
             </td>`;
+        }
 
         tbody += `
           <tr class="hover:bg-slate-800/40 transition ${rowBad ? 'bg-rose-950/20' : ''}">
@@ -6293,42 +6589,45 @@ rubric이 없으면 null로 두세요.`;
           </tr>`;
       });
 
-      const cntNote = (v) => `${results[v.id].count}/${results[v.id].totalEvaluators}명`;
-      const lbl = (cls, t) => `<td colspan="${lblColspan}" class="${P ? 'py-2 px-2' : 'py-2.5 px-4'} text-right whitespace-nowrap ${cls}">${t}</td>`;
+      const cntNote = (v) => fitMode && V >= 5 ? `${results[v.id].count}/${results[v.id].totalEvaluators}` : `${results[v.id].count}/${results[v.id].totalEvaluators}명`;
+      const sumUnit = showUnit ? '점' : '';
+      const lbl = (cls, t, bgSticky = 'bg-slate-950') => `<td colspan="${lblColspan}" class="${P ? `${rowPadY} px-1.5 ${fitMode ? 'text-[11px]' : 'text-xs'}` : 'py-2.5 px-4'} text-right whitespace-nowrap ${cls} ${stickyCellStyle(bgSticky)}">${t}</td>`;
       tbody += `
         <tr class="bg-slate-950/80 font-bold border-t-2 border-slate-700">
-          ${lbl('text-slate-400', '산정 위원 수')}
-          ${vendors.map(v => `<td class="${pad} text-center font-mono text-slate-400 whitespace-nowrap">${cntNote(v)}</td>`).join('')}
+          ${lbl('text-slate-400', fitMode ? '산정' : '산정 위원 수')}
+          ${vendors.map(v => `<td class="${pad} text-center font-mono ${P ? scoreSize : ''} text-slate-400 whitespace-nowrap">${cntNote(v)}</td>`).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
         <tr class="bg-slate-950/80 font-bold">
-          ${lbl('text-slate-400', '단순 합계')}
-          ${vendors.map(v => `<td class="${pad} text-center font-mono text-slate-300 whitespace-nowrap">${results[v.id].rawSum}점</td>`).join('')}
+          ${lbl('text-slate-400', fitMode ? '합계' : '단순 합계')}
+          ${vendors.map(v => `<td class="${pad} text-center font-mono ${P ? scoreSize : ''} text-slate-200 whitespace-nowrap">${results[v.id].rawSum}${sumUnit}</td>`).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
         <tr class="bg-slate-950/80 font-bold">
-          ${lbl('text-slate-400', '단순 평균')}
-          ${vendors.map(v => `<td class="${pad} text-center font-mono text-slate-300 whitespace-nowrap">${results[v.id].rawAvg}점</td>`).join('')}
+          ${lbl('text-slate-400', fitMode ? '평균' : '단순 평균')}
+          ${vendors.map(v => `<td class="${pad} text-center font-mono ${P ? scoreSize : ''} text-slate-200 whitespace-nowrap">${results[v.id].rawAvg}${sumUnit}</td>`).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
-        <tr class="bg-indigo-950/40 font-black border-t border-b border-indigo-500/40 ${P ? 'text-xs' : 'text-sm'}">
-          ${lbl('text-indigo-300', P ? `절사평균<br/><span class="text-[10px] font-bold">(${provisional ? '잠정' : '최종'})</span>` : `최고·최저 제외 절사평균 (${provisional ? '잠정' : '최종'})`)}
-          ${vendors.map(v => `<td class="${P ? 'py-2.5 px-1.5 text-sm' : 'py-3.5 px-3 text-base'} text-center font-mono text-indigo-300 font-black whitespace-nowrap">${results[v.id].trimmedMean}점</td>`).join('')}
+        <tr class="bg-indigo-950/50 font-black border-t border-b border-indigo-500/50 ${P ? 'text-xs' : 'text-sm'}">
+          ${lbl('text-indigo-200', fitMode ? `절사평균` : (P ? `절사평균<br/><span class="text-[10px] font-bold">(${provisional ? '잠정' : '최종'})</span>` : `최고·최저 제외 절사평균 (${provisional ? '잠정' : '최종'})`), 'bg-indigo-950')}
+          ${vendors.map(v => `<td class="${P ? `${rowPadY} ${cellPadX} ${V >= 6 && fitMode ? 'text-[12px]' : 'text-[13px]'}` : 'py-3.5 px-3 text-base'} text-center font-mono text-indigo-200 font-black whitespace-nowrap">${results[v.id].trimmedMean}${sumUnit}</td>`).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
         <tr class="bg-slate-950 font-black ${P ? 'text-xs' : 'text-sm'}">
-          ${lbl('text-amber-400', provisional ? '잠정 순위' : '최종 순위')}
+          ${lbl('text-amber-400', provisional ? '잠정순위' : '최종순위')}
           ${vendors.map(v => {
             const r = results[v.id].rank;
             const tie = vendors.filter(x => results[x.id].rank === r).length > 1;
-            const medal = r === 1 ? '🥇 1위' : r === 2 ? '🥈 2위' : r === 3 ? '🥉 3위' : `${r}위`;
-            return `<td class="${P ? 'py-2.5 px-1.5' : 'py-3.5 px-3'} text-center font-bold text-amber-300 whitespace-nowrap">${medal}${tie ? (P ? '<br/><span class="text-[10px]">(공동)</span>' : ' (공동)') : ''}</td>`;
+            const medal = fitMode && V >= 5
+              ? (r === 1 ? '🥇1위' : r === 2 ? '🥈2위' : r === 3 ? '🥉3위' : `${r}위`)
+              : (r === 1 ? '🥇 1위' : r === 2 ? '🥈 2위' : r === 3 ? '🥉 3위' : `${r}위`);
+            return `<td class="${P ? `${rowPadY} ${cellPadX} ${V >= 6 && fitMode ? 'text-[11.5px]' : 'text-[12.5px]'}` : 'py-3.5 px-3'} text-center font-bold text-amber-300 whitespace-nowrap">${medal}${tie ? (P ? '<span class="text-[9.5px] block leading-none">(공동)</span>' : ' (공동)') : ''}</td>`;
           }).join('')}
           ${P ? '' : '<td></td>'}
         </tr>
       </tbody>`;
 
-      table.innerHTML = thead + tbody;
+      table.innerHTML = colgroup + thead + tbody;
     }
 
     // Printable A4 report
@@ -6554,22 +6853,36 @@ rubric이 없으면 null로 두세요.`;
       return text;
     }
 
-    // Web Share (navigator.share) opens the operating system's own share sheet. On a phone or tablet that sheet lists
-    // KakaoTalk. On Windows it lists only Microsoft Store apps (Mail, Skype, OneNote, Copilot — Mail asks for a Microsoft
-    // account) and KakaoTalk for PC is not on it, so files are shared that way on phones/tablets only. On a PC the file
-    // is saved and KakaoTalk is opened for the user to drop it into the chat.
     function isMobileDevice() {
       const nav = navigator;
+      if (/Android|iPhone|iPad|iPod/i.test(nav.userAgent || '')) return true;
       if (nav.userAgentData && typeof nav.userAgentData.mobile === 'boolean') return nav.userAgentData.mobile;
-      return /Android|iPhone|iPad|iPod/i.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);   // iPadOS reports itself as a Mac
+      return nav.platform === 'MacIntel' && nav.maxTouchPoints > 1;
     }
 
-    function canShareFileToKakao(file) {
-      return isMobileDevice() && !!navigator.canShare && navigator.canShare({ files: [file] });
+    function canShareAnyFile() {
+      return isMobileDevice() && !!window.isSecureContext && !!navigator.canShare && !!navigator.share;
     }
 
-    function openKakaoTalkApp() {
-      try { window.location.href = 'kakaotalk://'; } catch (e) { /* no KakaoTalk handler: the toast tells the user what to do */ }
+    function canShareTextDirect() {
+      return isMobileDevice() && !!window.isSecureContext && !!navigator.share;
+    }
+
+    function prepareShareableFile(blob, filename, mimeCandidates) {
+      if (!canShareAnyFile()) return null;
+      const candidates = (mimeCandidates && mimeCandidates.length ? mimeCandidates : [blob.type]).filter(Boolean);
+      for (const mime of candidates) {
+        try {
+          const f = new File([blob], filename, { type: mime });
+          if (navigator.canShare({ files: [f] })) return f;
+        } catch (e) { /* try next MIME candidate */ }
+      }
+      return null;
+    }
+
+    function canShareMimeProbe(filename, mimeCandidates) {
+      if (!canShareAnyFile()) return false;
+      return !!prepareShareableFile(new Blob(['probe'], { type: mimeCandidates[0] || 'application/octet-stream' }), filename, mimeCandidates);
     }
 
     function saveBlobAs(blob, filename) {
@@ -6580,28 +6893,156 @@ rubric이 없으면 null로 두세요.`;
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
+    // Cache pre-warmed PNG (summary + evaluator details) + PDF so tapping share fires navigator.share() synchronously.
+    let _prewarmedAssets = { sig: '', base: '', pdfBlob: null, pngSummaryBlob: null, pngEvalBlob: null, promise: null };
+    function getReportDataSignature() {
+      return JSON.stringify([
+        AppState.settings,
+        AppState.evaluators.map(e => [e.id, e.mappedName, e.hasImage, !!e.excluded, e.excluded && e.excluded.reason]),
+        AppState.scores
+      ]);
+    }
+
+    function setShareBadge(id, stateText) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = stateText;
+    }
+
+    function showKakaoReadyBar(text, btnLabel, onClick, altBtn) {
+      const bar = document.getElementById('kakaoReadyBar');
+      const txt = document.getElementById('kakaoReadyText');
+      const btn = document.getElementById('kakaoReadyBtn');
+      const alt = document.getElementById('kakaoReadyAltBtn');
+      if (!bar || !txt || !btn) return;
+      txt.textContent = text;
+      btn.textContent = btnLabel;
+      btn.onclick = onClick;
+      if (alt) {
+        if (altBtn && altBtn.label && typeof altBtn.onClick === 'function') {
+          alt.textContent = altBtn.label;
+          alt.onclick = altBtn.onClick;
+          alt.classList.remove('hidden');
+        } else {
+          alt.classList.add('hidden');
+          alt.onclick = null;
+        }
+      }
+      bar.classList.remove('hidden');
+      try { bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* ignore */ }
+    }
+
+    function hideKakaoReadyBar() {
+      const bar = document.getElementById('kakaoReadyBar');
+      if (bar) bar.classList.add('hidden');
+      const alt = document.getElementById('kakaoReadyAltBtn');
+      if (alt) { alt.classList.add('hidden'); alt.onclick = null; }
+    }
+
+    function getReadyPdfBlobIfFresh(base) {
+      const sig = getReportDataSignature();
+      if (_prewarmedAssets.sig === sig && _prewarmedAssets.base === base && _prewarmedAssets.pdfBlob) {
+        return _prewarmedAssets.pdfBlob;
+      }
+      return null;
+    }
+
+    function getReadyPngBlobIfFresh(base, kind = 'summary') {
+      const sig = getReportDataSignature();
+      if (_prewarmedAssets.sig !== sig || _prewarmedAssets.base !== base) return null;
+      return kind === 'evaluators' ? _prewarmedAssets.pngEvalBlob : _prewarmedAssets.pngSummaryBlob;
+    }
+
+    function prewarmReportAssets() {
+      if (!canExport()) return Promise.resolve(null);
+      const base = safeFileBase();
+      const sig = getReportDataSignature();
+      const pdfShareOk = !canShareAnyFile() || canShareMimeProbe('probe.pdf', ['application/pdf']);
+      const readyPdfLabel = !canShareAnyFile() ? '저장 후 첨부' : (pdfShareOk ? '바로 전송 가능' : '저장 전용 (브라우저 제한)');
+      if (_prewarmedAssets.sig === sig && _prewarmedAssets.base === base) {
+        if (_prewarmedAssets.pngSummaryBlob && _prewarmedAssets.pngEvalBlob && _prewarmedAssets.pdfBlob) {
+          setShareBadge('kakaoPngStatusTag', '바로 전송 가능');
+          setShareBadge('kakaoPngEvalStatusTag', '바로 전송 가능');
+          setShareBadge('kakaoPdfStatusTag', readyPdfLabel);
+          return Promise.resolve({
+            pdfBlob: _prewarmedAssets.pdfBlob,
+            pngSummaryBlob: _prewarmedAssets.pngSummaryBlob,
+            pngEvalBlob: _prewarmedAssets.pngEvalBlob
+          });
+        }
+        if (_prewarmedAssets.promise) return _prewarmedAssets.promise;
+      }
+      setShareBadge('kakaoPngStatusTag', '이미지 생성 중...');
+      setShareBadge('kakaoPngEvalStatusTag', '이미지 생성 중...');
+      setShareBadge('kakaoPdfStatusTag', pdfShareOk ? 'PDF 생성 중...' : '저장 전용 (브라우저 제한)');
+      const pdfName = `${base}_평가집계표.pdf`;
+      const p = generateReportAssetPair(pdfName).then(async pair => {
+        const pngEvalBlob = await generateEvaluatorsPngBlob();
+        const full = { pdfBlob: pair.pdfBlob, pngSummaryBlob: pair.pngBlob, pngEvalBlob };
+        if (_prewarmedAssets.sig === sig && _prewarmedAssets.base === base) {
+          _prewarmedAssets.pdfBlob = full.pdfBlob;
+          _prewarmedAssets.pngSummaryBlob = full.pngSummaryBlob;
+          _prewarmedAssets.pngEvalBlob = full.pngEvalBlob;
+          _prewarmedAssets.promise = null;
+          setShareBadge('kakaoPngStatusTag', full.pngSummaryBlob ? '바로 전송 가능' : '수동 생성');
+          setShareBadge('kakaoPngEvalStatusTag', full.pngEvalBlob ? '바로 전송 가능' : '수동 생성');
+          setShareBadge('kakaoPdfStatusTag', full.pdfBlob ? readyPdfLabel : '수동 생성');
+        }
+        return full;
+      }).catch(err => {
+        if (_prewarmedAssets.sig === sig && _prewarmedAssets.base === base) {
+          _prewarmedAssets.promise = null;
+          setShareBadge('kakaoPngStatusTag', '수동 생성');
+          setShareBadge('kakaoPngEvalStatusTag', '수동 생성');
+          setShareBadge('kakaoPdfStatusTag', pdfShareOk ? '수동 생성' : '저장 전용 (브라우저 제한)');
+        }
+        throw err;
+      });
+      _prewarmedAssets = { sig, base, pdfBlob: null, pngSummaryBlob: null, pngEvalBlob: null, promise: p };
+      return p;
+    }
+
     function openKakaoShareModal() {
       if (!guardExport()) return;
-      document.getElementById('kakaoPcHint').classList.toggle('hidden', isMobileDevice());
+      const mobile = isMobileDevice();
+      const localMobile = mobile && !window.isSecureContext;
+      document.getElementById('kakaoPcHint').classList.toggle('hidden', mobile);
+      const localHint = document.getElementById('kakaoLocalFileHint');
+      if (localHint) localHint.classList.toggle('hidden', !localMobile);
+
+      const xlsxTag = document.getElementById('kakaoXlsxStatusTag');
+      if (xlsxTag) {
+        if (canShareAnyFile()) {
+          const xlsxOk = canShareMimeProbe('probe.xlsx', ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel']);
+          xlsxTag.textContent = xlsxOk ? '바로 전송 가능' : '저장 전용 (브라우저 제한)';
+          xlsxTag.classList.toggle('hidden', xlsxOk);
+        } else {
+          xlsxTag.classList.add('hidden');
+        }
+      }
+
+      hideKakaoReadyBar();
       document.getElementById('kakaoShareModal').classList.remove('hidden');
+      prewarmReportAssets().catch(() => { /* fallback handled on click */ });
     }
 
     function closeKakaoModal() {
-      document.getElementById('kakaoShareModal').classList.add('hidden');
+      const modal = document.getElementById('kakaoShareModal');
+      if (modal) modal.classList.add('hidden');
     }
 
-    // Clipboard: the async API needs a secure context and permission; fall back to a selected textarea.
-    // Returns whether the text really reached the clipboard (never claim a copy that did not happen).
     async function copyTextSafely(text) {
       try {
         if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
       } catch (e) { /* fall through */ }
-      if (!canExport()) return false;                 // 기다리는 동안 미해결 항목이 생겼으면 복사하지 않는다
+      if (!canExport()) return false;
       try {
         const ta = document.createElement('textarea');
-        ta.value = text; ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+        ta.value = text;
+        ta.style.cssText = 'position:fixed; left:0; top:0; width:1px; height:1px; padding:0; border:0; opacity:0.01;';
+        document.body.appendChild(ta);
+        ta.focus({ preventScroll: true });
+        ta.select();
+        ta.setSelectionRange(0, text.length);
         const ok = document.execCommand && document.execCommand('copy');
         ta.remove();
         return !!ok;
@@ -6633,23 +7074,211 @@ rubric이 없으면 null로 두세요.`;
       return String(AppState.settings.projectName || '평가').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 80) || '평가';
     }
 
-    // PDF rendering. html2canvas captures relative to the current window scroll position, so when the page is
-    // scrolled down (the export buttons sit at the bottom of Step 4) the report came out shifted down with blank space
-    // on top and its lower part cut off. Render from scroll 0 with explicit scroll offsets, keep table rows whole
-    // across page breaks, and restore the user's scroll position afterwards.
-    async function generateReportPdfBlob(filename) {
-      // 갱신에 실패하면 이전(잠정일 수 있는) 내용으로 파일을 만들지 않도록 오류를 그대로 올린다.
+    function canvasToPngBlob(canvas) {
+      return new Promise((resolve, reject) => {
+        if (!canvas || !canvas.toBlob) return reject(new Error('Canvas PNG 변환 미지원'));
+        canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PNG 생성 실패'))), 'image/png');
+      });
+    }
+
+    // Pure canvas summary image fallback when html2pdf/html2canvas is unavailable.
+    function renderFallbackSummaryPngBlob() {
+      const results = calculateFinalAggregation();
+      const sorted = [...AppState.settings.vendors].sort((a, b) => results[b.id].trimmedMeanRaw - results[a.id].trimmedMeanRaw);
+      const canvas = document.createElement('canvas');
+      const w = 1080;
+      const rowH = 54;
+      const evRows = AppState.evaluators.length;
+      const h = Math.max(640, 260 + sorted.length * rowH + 90 + evRows * 42 + 60);
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(0, 0, w, 120);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('제안서 기술평가 최종 집계표', 48, 56);
+      ctx.font = '22px sans-serif';
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillText(`${AppState.settings.projectName} · ${new Date().toLocaleString('ko-KR')}`, 48, 96);
+
+      let y = 170;
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(`최종 순위 (최고·최저 제외 절사평균 · ${evaluatorCountText()})`, 48, y);
+      y += 28;
+      sorted.forEach((v, idx) => {
+        y += rowH;
+        ctx.fillStyle = idx === 0 ? '#eff6ff' : '#f8fafc';
+        ctx.fillRect(48, y - 38, w - 96, 44);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.strokeRect(48, y - 38, w - 96, 44);
+        ctx.fillStyle = idx === 0 ? '#1e40af' : '#111827';
+        ctx.font = 'bold 23px sans-serif';
+        ctx.fillText(`${results[v.id].rank}위  ${v.code} (${v.name})`, 66, y - 8);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${results[v.id].trimmedMean}점 (단순 ${results[v.id].rawAvg} / ${results[v.id].count}명)`, w - 66, y - 8);
+        ctx.textAlign = 'left';
+      });
+
+      y += 64;
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('평가위원별 총점 요약', 48, y);
+      y += 22;
+      AppState.evaluators.forEach((ev, idx) => {
+        y += 42;
+        ctx.fillStyle = '#334155';
+        ctx.font = '20px sans-serif';
+        const line = ev.excluded
+          ? `${idx + 1}. ${ev.mappedName}: [집계 제외 - ${ev.excluded.reason}]`
+          : !ev.hasImage
+            ? `${idx + 1}. ${ev.mappedName}: [미등록 - 집계 제외]`
+            : `${idx + 1}. ${ev.mappedName}: ` + AppState.settings.vendors.map(v => {
+                const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], AppState.settings.criteria);
+                return `${v.code} ${st.emptyItems.length ? '빈값' : st.calculatedSum + '점'}`;
+              }).join(' | ');
+        ctx.fillText(line.slice(0, 74), 56, y);
+      });
+      return canvasToPngBlob(canvas);
+    }
+
+    function buildEvaluatorsPngElement() {
+      const results = calculateFinalAggregation();
+      const vendors = AppState.settings.vendors;
+      const evaluators = AppState.evaluators;
+      const criteria = AppState.settings.criteria;
+      const vLabel = (v) => String(v.name || '').includes(v.code) ? v.name : `${v.code} ${v.name}`;
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'width: 210mm; padding: 8mm; background: #ffffff; color: #111827; font-family: Pretendard, sans-serif; box-sizing: border-box;';
+
+      const cardsHtml = evaluators.map((ev, idx) => {
+        const statusText = ev.excluded ? `집계 제외 (${esc(ev.excluded.reason)})` : !ev.hasImage ? '미등록(집계 제외)' : '검수 완료';
+        const thCols = vendors.map(v => `<th style="padding:4px 5px;border:1px solid #cbd5e1;background:#1e3a8a;color:#fff;font-size:9.5px;">${esc(vLabel(v))}</th>`).join('');
+        const critRows = criteria.map(c => {
+          const tds = vendors.map(v => {
+            if (ev.excluded) return `<td style="padding:3.5px 5px;border:1px solid #cbd5e1;color:#64748b;">제외</td>`;
+            if (!ev.hasImage) return `<td style="padding:3.5px 5px;border:1px solid #cbd5e1;color:#dc2626;">미등록</td>`;
+            const raw = AppState.scores[ev.id]?.[v.id]?.items?.[c.id];
+            const val = isBlank(raw) ? '-' : raw;
+            return `<td style="padding:3.5px 5px;border:1px solid #cbd5e1;font-family:monospace;">${esc(val)}</td>`;
+          }).join('');
+          return `<tr><td style="padding:3.5px 5px;border:1px solid #cbd5e1;text-align:left;font-weight:600;">${esc(c.name)}</td><td style="padding:3.5px 5px;border:1px solid #cbd5e1;font-family:monospace;">${c.maxScore}</td>${tds}</tr>`;
+        }).join('');
+
+        const sumRow = (label, fn, bg = '#f8fafc', bold = false) => {
+          const tds = vendors.map(v => `<td style="padding:4px 5px;border:1px solid #cbd5e1;font-family:monospace;${bold ? 'font-weight:800;' : ''}">${fn(v)}</td>`).join('');
+          return `<tr style="background:${bg};"><td style="padding:4px 5px;border:1px solid #cbd5e1;text-align:left;font-weight:700;">${label}</td><td style="padding:4px 5px;border:1px solid #cbd5e1;">${label === '항목합계' ? AppState.settings.maxScore : ''}</td>${tds}</tr>`;
+        };
+        const calcRow = sumRow('항목합계', v => {
+          if (ev.excluded || !ev.hasImage) return '-';
+          const st = evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria);
+          return st.emptyItems.length ? '오류' : st.calculatedSum;
+        }, '#eff6ff', true);
+        const writtenRow = sumRow('기재총점', v => {
+          const s = AppState.scores[ev.id]?.[v.id];
+          if (!ev.hasImage || ev.excluded || !s) return '-';
+          if (!isBlank(s.writtenTotal)) return esc(s.writtenTotal);
+          return s.totalBlank ? '(공란)' : '-';
+        }, '#f8fafc');
+        const exRow = sumRow('최고·최저', v => results[v.id].maxEvaluatorId === ev.id ? '<span style="color:#1e40af;font-weight:800;">최고</span>' : results[v.id].minEvaluatorId === ev.id ? '<span style="color:#9f1239;font-weight:800;">최저</span>' : '-', '#ffffff');
+
+        return `<div style="margin-bottom:10px;border:1px solid #94a3b8;border-radius:6px;overflow:hidden;">
+          <div style="background:#dbeafe;color:#1e3a8a;padding:5px 8px;font-size:10.5px;font-weight:800;display:flex;justify-content:space-between;">
+            <span>${idx + 1}. ${esc(ev.mappedName)}</span>
+            <span style="font-size:9.5px;color:#334155;">${statusText}</span>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:9.5px;text-align:center;">
+            <thead><tr><th style="padding:4px 5px;border:1px solid #cbd5e1;background:#1e3a8a;color:#fff;text-align:left;">평가항목</th><th style="padding:4px 5px;border:1px solid #cbd5e1;background:#1e3a8a;color:#fff;width:36px;">배점</th>${thCols}</tr></thead>
+            <tbody>${critRows}${calcRow}${writtenRow}${exRow}</tbody>
+          </table>
+        </div>`;
+      }).join('');
+
+      wrap.innerHTML = `
+        <div style="text-align:center;border-bottom:2px solid #1e3a8a;padding-bottom:8px;margin-bottom:10px;">
+          <h1 style="font-size:17px;font-weight:900;color:#1e3a8a;margin:0 0 4px 0;">평가위원별 세부 항목 점수표</h1>
+          <p style="font-size:11px;font-weight:700;color:#374151;margin:0;">${esc(AppState.settings.projectName)} · ${esc(new Date().toLocaleString('ko-KR'))}</p>
+        </div>
+        ${cardsHtml}
+      `;
+      return wrap;
+    }
+
+    function renderFallbackEvaluatorsPngBlob() {
+      const vendors = AppState.settings.vendors;
+      const criteria = AppState.settings.criteria;
+      const canvas = document.createElement('canvas');
+      const w = 1080;
+      const blockH = 120 + criteria.length * 36;
+      const h = Math.max(640, 140 + AppState.evaluators.length * blockH);
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(0, 0, w, 100);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText('평가위원별 세부 항목 점수표', 44, 48);
+      ctx.font = '19px sans-serif';
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillText(AppState.settings.projectName, 44, 80);
+
+      let y = 135;
+      AppState.evaluators.forEach((ev, idx) => {
+        ctx.fillStyle = '#1e3a8a';
+        ctx.font = 'bold 21px sans-serif';
+        ctx.fillText(`${idx + 1}. ${ev.mappedName}`, 44, y);
+        y += 30;
+        criteria.forEach(c => {
+          ctx.fillStyle = '#334155';
+          ctx.font = '17px sans-serif';
+          const row = vendors.map(v => `${v.code} ${ev.excluded ? '제외' : !ev.hasImage ? '미등록' : (AppState.scores[ev.id]?.[v.id]?.items?.[c.id] ?? '-')}`).join(' | ');
+          ctx.fillText(`${c.name.slice(0, 18)} (${c.maxScore}): ${row}`, 54, y);
+          y += 32;
+        });
+        y += 28;
+      });
+      return canvasToPngBlob(canvas);
+    }
+
+    async function generateEvaluatorsPngBlob() {
+      if (typeof html2pdf === 'undefined') return renderFallbackEvaluatorsPngBlob();
+      const el = buildEvaluatorsPngElement();
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:fixed; left:0; top:0; width:210mm; background:#fff; z-index:-1; pointer-events:none;';
+      holder.appendChild(el);
+      document.body.appendChild(holder);
+      try {
+        const canvas = await html2pdf().set({
+          margin: [6, 6, 6, 6],
+          image: { type: 'jpeg', quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, letterRendering: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0 }
+        }).from(el).toCanvas().get('canvas');
+        return await canvasToPngBlob(canvas);
+      } catch (e) {
+        console.warn('Evaluators PNG capture failed, trying canvas fallback:', e);
+        return renderFallbackEvaluatorsPngBlob();
+      } finally {
+        holder.remove();
+      }
+    }
+
+    async function withPrintableReportClone(filename, fn) {
       populatePrintablePdfTemplate(calculateFinalAggregation());
       const source = document.getElementById('pdfContent');
       const holder = document.createElement('div');
-      holder.style.cssText = 'position:absolute; left:0; top:0; width:210mm; background:#fff; z-index:-1; pointer-events:none;';
+      holder.style.cssText = 'position:fixed; left:0; top:0; width:210mm; background:#fff; z-index:-1; pointer-events:none;';
       const clone = source.cloneNode(true);
       clone.removeAttribute('id');
       holder.appendChild(clone);
       document.body.appendChild(holder);
 
-      const prevX = window.scrollX, prevY = window.scrollY;
-      window.scrollTo(0, 0);
       try {
         const opt = {
           margin: [8, 8, 10, 8],
@@ -6662,83 +7291,171 @@ rubric이 없으면 null로 두세요.`;
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
           pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pdf-avoid-break'] }
         };
-        return await html2pdf().set(opt).from(clone).output('blob');
+        return await fn(clone, opt);
       } finally {
         holder.remove();
-        window.scrollTo(prevX, prevY);
       }
     }
 
-    async function sharePdfToKakao() {
-      closeKakaoModal();
-      if (!guardExport()) return;
-      const filename = `${safeFileBase()}_평가집계표.pdf`;
-
-      showToast('카카오톡 PDF 전송 준비 중...', '잠시만 기다려 주세요.');
-      try {
-        const pdfBlob = await generateReportPdfBlob(filename);
-        if (!guardExport()) return;
-        const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-
-        if (canShareFileToKakao(pdfFile)) {
-          try {
-            await navigator.share({
-              title: `[평가결과] ${AppState.settings.projectName}`,
-              text: getKakaoSummaryText(),
-              files: [pdfFile]
-            });
-            showToast('카카오톡 공유 창 호출 완료', '대화방을 선택하여 PDF를 전송하세요.');
-            return;
-          } catch (e) {
-            if (e && e.name === 'AbortError') return;   // the user closed the share sheet: nothing more to do
-            console.warn('Web Share failed, saving the file instead:', e);
-          }
-        }
-
-        // PC (or a phone whose share sheet failed): save the file, copy the summary only if the clipboard really
-        // accepts it, and open KakaoTalk so the file can be dropped into the chat.
-        if (!guardExport()) return;                  // 공유 창에서 기다린 뒤일 수 있다
-        saveBlobAs(pdfBlob, filename);
-        const copied = await copyTextSafely(getKakaoSummaryText());
-        showToast(copied ? 'PDF 저장 & 요약문 복사 완료' : 'PDF 저장 완료',
-          `카카오톡 대화방에 저장된 PDF를 끌어다 놓으세요.${copied ? ' 요약문은 Ctrl+V(붙여넣기)로 보낼 수 있습니다.' : ''}`, 6000);
-        openKakaoTalkApp();
-      } catch (err) {
-        console.error('Kakao PDF share error:', err);
-        showToast('공유 알림', 'PDF를 다운로드합니다.');
-        downloadPdfReport();
-      }
+    async function generateReportPdfBlob(filename) {
+      return withPrintableReportClone(filename, (clone, opt) => html2pdf().set(opt).from(clone).output('blob'));
     }
 
-    async function shareCsvToKakao() {
-      closeKakaoModal();
-      if (!guardExport()) return;
-      const f = buildSpreadsheetFile();
-      const csvFile = new File([f.blob], f.filename, { type: f.type });
-
-      if (canShareFileToKakao(csvFile)) {
+    async function generateReportAssetPair(pdfFilename) {
+      if (typeof html2pdf === 'undefined') {
+        const pngBlob = await renderFallbackSummaryPngBlob();
+        return { pdfBlob: null, pngBlob };
+      }
+      return withPrintableReportClone(pdfFilename, async (clone, opt) => {
+        const worker = html2pdf().set(opt).from(clone).toCanvas();
+        const canvas = await worker.get('canvas');
+        const pngBlob = await canvasToPngBlob(canvas);
+        let pdfBlob = null;
         try {
-          await navigator.share({ title: `[집계표엑셀] ${AppState.settings.projectName}`, files: [csvFile] });
-          showToast('카카오톡 공유 창 호출 완료', '대화방을 선택하여 공유하세요.');
+          pdfBlob = await worker.output('blob');
+        } catch (e) {
+          console.warn('PDF output from canvas worker failed:', e);
+        }
+        return { pdfBlob, pngBlob };
+      });
+    }
+
+    async function sharePreparedFileToKakao(blob, filename, mimeCandidates, label, extraText) {
+      if (!guardExport()) return;
+      let shareRejectedByOs = false;
+      const shareFile = prepareShareableFile(blob, filename, mimeCandidates);
+      if (shareFile) {
+        const payload = extraText ? { title: filename, text: extraText, files: [shareFile] } : { files: [shareFile] };
+        const canSendPayload = !extraText || navigator.canShare(payload);
+        const finalPayload = canSendPayload ? payload : { files: [shareFile] };
+        try {
+          await navigator.share(finalPayload);
+          closeKakaoModal();
+          showToast('공유 완료', `${label} 전송 창을 호출했습니다.`);
           return;
         } catch (e) {
-          if (e && e.name === 'AbortError') return;   // the user closed the share sheet: nothing more to do
+          if (e && e.name === 'AbortError') return;
+          if (e && e.name === 'NotAllowedError') {
+            showKakaoReadyBar(
+              `✅ ${label} 준비 완료! 아래 버튼을 누르면 공유 창이 바로 열립니다.`,
+              `💬 지금 바로 ${label} 전송`,
+              async () => {
+                try {
+                  await navigator.share(finalPayload);
+                  closeKakaoModal();
+                  showToast('공유 완료', `${label} 전송 창을 호출했습니다.`);
+                } catch (err2) {
+                  if (err2 && err2.name === 'AbortError') return;
+                  saveBlobAs(blob, filename);
+                  showToast(`${label} 저장 완료`, `${filename} 파일이 저장되었습니다.`, 5000);
+                }
+              }
+            );
+            return;
+          }
+          shareRejectedByOs = true;
           console.warn('Web Share failed, saving the file instead:', e);
         }
       }
 
-      if (!downloadCsvReport()) return;
-      showToast('엑셀 저장 완료', '카카오톡 대화방에 저장된 엑셀 파일을 끌어다 놓으세요.', 6000);
-      openKakaoTalkApp();
+      if (!guardExport()) return;
+      saveBlobAs(blob, filename);
+      if (isMobileDevice()) {
+        const msg = canShareAnyFile()
+          ? (shareRejectedByOs
+              ? `📥 ${filename} 저장 완료. 브라우저가 ${label} 직접 공유를 지원하지 않아 기기에 저장했습니다.`
+              : `📥 ${filename} 저장 완료. 이 브라우저는 ${label} 직접 공유를 제한하므로 기기에 저장했습니다.`)
+          : `📥 ${filename} 저장을 시작했습니다. (로컬 file:// 또는 미지원 뷰어에서는 직접 공유가 차단됩니다.)`;
+        showKakaoReadyBar(
+          msg,
+          '🖼️ 종합 결과표 이미지(.png) 바로 전송',
+          () => { sharePngToKakao('summary'); },
+          { label: '📋 평가위원별 점수 이미지(.png) 바로 전송', onClick: () => { sharePngToKakao('evaluators'); } }
+        );
+        showToast(`${label} 저장 완료`, `${filename} 파일이 저장되었습니다.`, 5000);
+      } else {
+        closeKakaoModal();
+        const copied = await copyTextSafely(extraText || getKakaoSummaryText());
+        showToast(copied ? `${label} 저장 & 내용 복사 완료` : `${label} 저장 완료`,
+          `${filename} 저장 완료.${copied ? ' Ctrl+V로 바로 붙여넣을 수 있습니다.' : ''}`, 6000);
+      }
+    }
+
+    function sharePngToKakao(kind = 'summary') {
+      if (!guardExport()) return;
+      const isEval = kind === 'evaluators';
+      const base = safeFileBase();
+      const filename = isEval ? `${base}_평가위원별점수표.png` : `${base}_종합집계표.png`;
+      const label = isEval ? '평가위원별 점수 이미지' : '종합 결과표 이미지';
+      const readyPng = getReadyPngBlobIfFresh(base, kind);
+      if (readyPng) {
+        return sharePreparedFileToKakao(readyPng, filename, ['image/png'], label);
+      }
+
+      showToast(`${label} 생성 중...`, '잠시만 기다려 주세요.');
+      return prewarmReportAssets()
+        .then(pair => {
+          const blob = pair && (isEval ? pair.pngEvalBlob : pair.pngSummaryBlob);
+          if (!blob) throw new Error('PNG 생성 실패');
+          return sharePreparedFileToKakao(blob, filename, ['image/png'], label);
+        })
+        .catch(async err => {
+          console.warn('Primary PNG capture failed, trying canvas fallback:', err);
+          const fallbackBlob = isEval ? await renderFallbackEvaluatorsPngBlob() : await renderFallbackSummaryPngBlob();
+          return sharePreparedFileToKakao(fallbackBlob, filename, ['image/png'], label);
+        });
+    }
+
+    function sharePdfToKakao() {
+      if (!guardExport()) return;
+      const base = safeFileBase();
+      const filename = `${base}_평가집계표.pdf`;
+      const readyPdf = getReadyPdfBlobIfFresh(base);
+      if (readyPdf) {
+        return sharePreparedFileToKakao(readyPdf, filename, ['application/pdf'], 'PDF 보고서');
+      }
+
+      showToast('PDF 생성 중...', '잠시만 기다려 주세요.');
+      return prewarmReportAssets()
+        .then(async pair => {
+          const blob = (pair && pair.pdfBlob) || await generateReportPdfBlob(filename);
+          if (!blob) throw new Error('PDF 생성 실패');
+          return sharePreparedFileToKakao(blob, filename, ['application/pdf'], 'PDF 보고서');
+        })
+        .catch(err => {
+          console.error('Kakao PDF share error:', err);
+          showToast('PDF 생성 실패', 'PDF 저장 버튼을 이용하거나 이미지로 전송해 주세요.');
+        });
+    }
+
+    function shareXlsxToKakao() {
+      if (!guardExport()) return;
+      const f = buildXlsxFile();
+      if (!f) {
+        showToast('엑셀 라이브러리 미로드', '오프라인 상태에서 엑셀(.xlsx) 라이브러리를 불러오지 못했습니다. PDF 또는 결과표 이미지를 이용해 주세요.', 5000);
+        return;
+      }
+      return sharePreparedFileToKakao(f.blob, f.filename, f.mimeCandidates, '엑셀(.xlsx)');
     }
 
     async function copyKakaoSummaryAndLaunch() {
-      closeKakaoModal();
       if (!guardExport()) return;
       const text = getKakaoSummaryText();
+      if (canShareTextDirect()) {
+        try {
+          await navigator.share({ text });
+          closeKakaoModal();
+          showToast('요약문 공유 완료', '대화방을 선택해 전송했습니다.');
+          return;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;
+          console.warn('Web Share text failed, falling back to clipboard:', e);
+        }
+      }
+
+      closeKakaoModal();
       if (await copyTextSafely(text)) {
-        showToast('카카오톡 요약문 클립보드 복사 완료', '카카오톡 대화방에 붙여넣기 하세요.', 4000);
-        openKakaoTalkApp();
+        showToast('요약문 클립보드 복사 완료', '대화방에 붙여넣기 하세요.', 4000);
       } else {
         if (!guardExport()) return;
         showTextForManualCopy('자동 복사가 막혀 있습니다 — 아래 글을 길게 눌러 전체 선택 후 복사하세요', text);
@@ -6765,11 +7482,12 @@ rubric이 없으면 null로 두세요.`;
 
     async function handleSendEmail() {
       if (!guardExport()) return;
-      const filename = `${safeFileBase()}_평가종합집계표.pdf`;
+      const base = safeFileBase();
+      const filename = `${base}_평가종합집계표.pdf`;
 
       if (navigator.canShare) {
         try {
-          const pdfBlob = await generateReportPdfBlob(filename);
+          const pdfBlob = getReadyPdfBlobIfFresh(base) || await generateReportPdfBlob(filename);
           if (!guardExport()) return;
           const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
 
@@ -6783,6 +7501,7 @@ rubric이 없으면 null로 두세요.`;
             return;
           }
         } catch (e) {
+          if (e && e.name === 'AbortError') return;
           console.warn('Native canShare error, fallback to mailto:', e);
         }
       }
@@ -6878,124 +7597,88 @@ rubric이 없으면 null로 두세요.`;
       return rows;
     }
 
-    function buildCsvReport() {
-      // = + - @ (탭·CR 포함)로 시작하는 글은 스프레드시트가 수식으로 읽으므로 앞에 ' 를 붙인다. 빈 표시인 '-' 한 글자는 그대로 둔다.
-      const asText = (t) => (t.length > 1 && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t);
-      const q = (s) => (typeof s === 'number' ? String(s) : `"${asText(String(s)).replace(/"/g, '""')}"`);
-      return '﻿' + buildSummaryRows().map(r => r.map(q).join(',')).join('\n') + '\n';
-    }
-
-    // Excel workbook (.xlsx) — a CSV file can hold only one sheet:
-    //   sheet 1 "총 집계"   — the original CSV report, same layout
-    //   sheet 2 "항목별 검수" — one row per evaluator × vendor with every criterion score, the item sum, the total
-    //                          written on the paper, and whether they match, so the paper sheets can be checked in Excel
-    //                          (autofilter on the header row: filter by 위원, 제안사 or 검수결과).
-    // When SheetJS could not load (offline, never cached) the single-sheet CSV is saved instead.
+    // Excel workbook (.xlsx):
+    //   sheet 1 "총 집계"             — evaluators × vendors summary matrix + trimmed mean + rank
+    //   sheet 2 "항목별 검수(위원별)"  — one vertical block per evaluator (rows = criteria, cols = vendors)
+    //   sheet 3 "항목별 검수(제안사별)" — one vertical block per vendor (rows = criteria, cols = evaluators)
     function buildExcelWorkbook() {
       const results = calculateFinalAggregation();
       const vendors = AppState.settings.vendors;
       const evaluators = AppState.evaluators;
       const criteria = AppState.settings.criteria;
 
-      // ---- Sheet 1: original report ----
+      // ---- Sheet 1: overall summary ----
       const s1 = buildSummaryRows();
       const ws1 = XLSX.utils.aoa_to_sheet(s1);
       ws1['!cols'] = [{ wch: 14 }, { wch: 24 }, ...vendors.map(() => ({ wch: 18 })), { wch: 16 }];
 
-      // ---- Sheet 2: per-item check sheet ----
+      // ---- Sheet 2: per-item check sheet, vertical per evaluator ----
       const vLabel = (v) => String(v.name || '').includes(v.code) ? v.name : `${v.code} ${v.name}`;
       const sourceLabel = (s) => !s ? '-' : s.source === 'gemini' ? 'AI판독' : s.source === 'local-ocr' ? 'OCR' : '수기입력';
-      // 합계가 다른 열은 예외 승인을 받아도 '일치'라고 적지 않는다.
       const sumMatchText = (st) => (!st.sumDiffers ? '일치' : st.exceptionApplied ? '불일치(예외 승인)' : '불일치');
       const verdictText = (st) => (st.exceptionApplied ? '예외 승인' : blankTotalConfirmed(st) ? '합산값 확인(합계란 공란)' : st.statusType === 'valid' ? '정상' : st.statusLabel);
-      const head = ['순번', '평가위원', '제안사',
-        ...criteria.map(c => `${c.name} (${c.maxScore}점)`),
-        '항목합계', '기재총점', '합계일치', '최고/최저 제외', '검수결과', '점검 내용', '입력방식'];
-      const s2 = [
-        ['항목별 검수표 (위원별 총점 포함)'],
-        ['사업명', AppState.settings.projectName],
-        ['평가일시', new Date().toLocaleString('ko-KR')],
-        [],
-        head
-      ];
-      const headerRow = s2.length - 1;
-
-      evaluators.forEach((ev, idx) => {
-        vendors.forEach(v => {
-          const s = AppState.scores[ev.id]?.[v.id];
-          const st = evaluateScoreStatus(s, criteria);
-          const counted = ev.hasImage && !ev.excluded;
-          const items = (!ev.excluded && s && s.items) || {};
-          const itemCells = criteria.map(c => {
-            const raw = items[c.id];
-            if (raw === undefined || raw === null || String(raw).trim() === '') return '';
-            const n = parseFloat(raw);
-            return isNaN(n) ? String(raw) : n;
-          });
-
-          let written = '', match = '-';
-          if (!ev.excluded && s && !isBlank(s.writtenTotal) && !isNaN(parseFloat(s.writtenTotal))) {
-            written = parseFloat(s.writtenTotal);
-            match = (!ev.hasImage || st.hasEmpty) ? '-' : sumMatchText(st);
-          } else if (!ev.excluded && s && s.totalBlank) {
-            written = '(공란)';
-          }
-
-          let excluded = '';
-          if (results[v.id].maxEvaluatorId === ev.id) excluded = '최고점 제외';
-          else if (results[v.id].minEvaluatorId === ev.id) excluded = '최저점 제외';
-
-          let verdict, detail = [];
-          if (ev.excluded) { verdict = '집계 제외'; detail.push(`제외 사유: ${ev.excluded.reason}`); }
-          else if (!ev.hasImage) { verdict = '미등록(집계제외)'; }
-          else { verdict = verdictText(st); }
-          if (counted) {
-            if (st.emptyItems.length) detail.push(`빈값: ${st.emptyItems.join(', ')}`);
-            if (st.zeroItems.length) detail.push(`0점: ${st.zeroItems.join(', ')}`);
-            const over = criteria.filter(c => { const n = parseFloat(items[c.id]); return !isNaN(n) && n > c.maxScore; });
-            if (over.length) detail.push(`배점초과: ${over.map(c => `${c.name}(${items[c.id]}>${c.maxScore})`).join(', ')}`);
-            if (st.sumDiffers) detail.push(`항목합계 ${st.calculatedSum} ≠ 기재총점 ${written}`);
-            if (st.gradeItems.length) detail.push(`등급·점수 불일치: ${st.gradeItems.join(', ')}`);
-            if (st.exceptionApplied) detail.push(`예외 승인 사유: ${s.exception.reason}`);
-          }
-
-          s2.push([
-            idx + 1, ev.mappedName, vLabel(v),
-            ...itemCells,
-            counted && !st.emptyItems.length ? st.calculatedSum : '',
-            written, match, excluded, verdict, detail.join(' / '), counted ? sourceLabel(s) : '-'
-          ]);
-        });
-      });
-
-      // Item averages per vendor (registered, complete sheets only) — helps spot outliers per criterion.
-      s2.push([]);
-      vendors.forEach(v => {
-        const valid = evaluators.filter(ev => ev.hasImage && !ev.excluded && !evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria).emptyItems.length);
-        const avg = (fn) => valid.length ? roundTo(valid.reduce((a, ev) => a + fn(ev), 0) / valid.length, 2) : '';
-        s2.push(['', '항목 평균', vLabel(v),
-          ...criteria.map(c => avg(ev => parseFloat(AppState.scores[ev.id][v.id].items[c.id]) || 0)),
-          avg(ev => evaluateScoreStatus(AppState.scores[ev.id][v.id], criteria).calculatedSum),
-          '', '', '', `산정 ${valid.length}명`, '', '']);
-      });
-
-      const ws2 = XLSX.utils.aoa_to_sheet(s2);
-      const lastCol = head.length - 1;
-      ws2['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: lastCol } }];
-      ws2['!cols'] = [{ wch: 10 }, { wch: 22 }, { wch: 16 },
-        ...criteria.map(c => ({ wch: Math.max(10, Math.min(24, String(c.name).length * 2 + 6)) })),
-        { wch: 10 }, { wch: 10 }, { wch: 9 }, { wch: 13 }, { wch: 18 }, { wch: 40 }, { wch: 10 }];
-      const lastDataRow = headerRow + evaluators.length * vendors.length;
-      ws2['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: headerRow, c: 0 }, e: { r: lastDataRow, c: lastCol } }) };
-
-      // ---- Sheet 3: per-item check sheet, vertical (transposed) ----
-      // One block per vendor, stacked top to bottom: rows = criteria (like the paper score sheet), columns = evaluators.
-      const s3 = [['항목별 검수표 (세로형 · 제안사별)'], ['사업명', AppState.settings.projectName], ['평가일시', new Date().toLocaleString('ko-KR')], []];
-      const merges3 = [{ s: { r: 0, c: 0 }, e: { r: 0, c: evaluators.length + 2 } }];
       const numOrBlank = (raw) => {
         if (raw === undefined || raw === null || String(raw).trim() === '') return '';
         const n = parseFloat(raw); return isNaN(n) ? String(raw) : n;
       };
+
+      const s2 = [
+        ['항목별 검수표 (세로형 · 평가위원별)'],
+        ['사업명', AppState.settings.projectName],
+        ['평가일시', new Date().toLocaleString('ko-KR')],
+        []
+      ];
+      const merges2 = [{ s: { r: 0, c: 0 }, e: { r: 0, c: vendors.length + 1 } }];
+
+      evaluators.forEach((ev, idx) => {
+        const sts = vendors.map(v => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria));
+        const counted = ev.hasImage && !ev.excluded;
+        const evStatus = ev.excluded ? `집계 제외 (${ev.excluded.reason})` : !ev.hasImage ? '미등록 (집계 제외)' : '등록 완료';
+
+        const titleRow = s2.length;
+        s2.push([`■ ${idx + 1}. ${ev.mappedName}`, evStatus]);
+        if (vendors.length > 0) merges2.push({ s: { r: titleRow, c: 1 }, e: { r: titleRow, c: vendors.length + 1 } });
+
+        s2.push(['평가항목', '배점', ...vendors.map(v => vLabel(v))]);
+        criteria.forEach(c => {
+          s2.push([
+            c.name,
+            c.maxScore,
+            ...vendors.map(v => ev.excluded ? '제외' : ev.hasImage ? numOrBlank(AppState.scores[ev.id]?.[v.id]?.items?.[c.id]) : '미등록')
+          ]);
+        });
+        s2.push(['항목합계', AppState.settings.maxScore,
+          ...vendors.map((v, vi) => (counted && !sts[vi].emptyItems.length) ? sts[vi].calculatedSum : '')]);
+        s2.push(['기재총점', '',
+          ...vendors.map(v => {
+            const s = AppState.scores[ev.id]?.[v.id];
+            if (!ev.hasImage || ev.excluded || !s) return '';
+            if (!isBlank(s.writtenTotal) && !isNaN(parseFloat(s.writtenTotal))) return parseFloat(s.writtenTotal);
+            return s.totalBlank ? '(공란)' : '';
+          })]);
+        s2.push(['합계일치', '',
+          ...vendors.map((v, vi) => {
+            const s = AppState.scores[ev.id]?.[v.id];
+            if (!ev.hasImage || ev.excluded || !s || sts[vi].hasEmpty || sts[vi].totalBlank) return '-';
+            return sumMatchText(sts[vi]);
+          })]);
+        s2.push(['최고/최저 제외', '',
+          ...vendors.map(v => results[v.id].maxEvaluatorId === ev.id ? '최고점 제외' : results[v.id].minEvaluatorId === ev.id ? '최저점 제외' : '')]);
+        s2.push(['검수결과', '',
+          ...vendors.map((v, vi) => ev.excluded ? '집계 제외' : !ev.hasImage ? '미등록(집계제외)' : verdictText(sts[vi]))]);
+        s2.push(['입력방식', '',
+          ...vendors.map(v => counted ? sourceLabel(AppState.scores[ev.id]?.[v.id]) : '-')]);
+        s2.push([]);
+      });
+
+      const ws2 = XLSX.utils.aoa_to_sheet(s2);
+      ws2['!merges'] = merges2;
+      ws2['!cols'] = [{ wch: Math.min(40, Math.max(14, ...criteria.map(c => String(c.name).length * 1.8))) }, { wch: 8 },
+        ...vendors.map(() => ({ wch: 18 }))];
+
+      // ---- Sheet 3: per-item check sheet, vertical per vendor ----
+      const s3 = [['항목별 검수표 (세로형 · 제안사별)'], ['사업명', AppState.settings.projectName], ['평가일시', new Date().toLocaleString('ko-KR')], []];
+      const merges3 = [{ s: { r: 0, c: 0 }, e: { r: 0, c: evaluators.length + 2 } }];
       vendors.forEach(v => {
         const sts = evaluators.map(ev => evaluateScoreStatus(AppState.scores[ev.id]?.[v.id], criteria));
         const counted = evaluators.map((ev, i) => ev.hasImage && !ev.excluded && !sts[i].emptyItems.length);
@@ -7044,8 +7727,8 @@ rubric이 없으면 null로 두세요.`;
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws1, '총 집계');
-      XLSX.utils.book_append_sheet(wb, ws2, '항목별 검수');
-      XLSX.utils.book_append_sheet(wb, ws3, '항목별 검수(세로)');
+      XLSX.utils.book_append_sheet(wb, ws2, '항목별 검수(위원별)');
+      XLSX.utils.book_append_sheet(wb, ws3, '항목별 검수(제안사별)');
       return wb;
     }
 
@@ -7075,7 +7758,7 @@ rubric이 없으면 null로 두세요.`;
         low:     { font: { color: { rgb: '9F1239' } }, fill: fill('FEE2E2'), border, alignment: center }
       };
       const headerKeys = ['순번', '평가항목'];
-      const sumKeys = ['산정위원수', '단순합계', '단순평균', '항목합계', '기재총점', '합계일치', '최고/최저 제외', '검수결과'];
+      const sumKeys = ['산정위원수', '단순합계', '단순평균', '항목합계', '기재총점', '합계일치', '최고/최저 제외', '검수결과', '입력방식'];
       const statusStyle = (v) => {
         const t = String(v);
         if (/예외 승인/.test(t)) return st.warn;
@@ -7130,21 +7813,27 @@ rubric이 없으면 null로 두세요.`;
       ws['!ref'] = XLSX.utils.encode_range(range);
     }
 
-    // Returns { blob, filename, type } — an .xlsx workbook, or the CSV fallback when SheetJS is unavailable.
-    function buildSpreadsheetFile() {
-      if (typeof XLSX !== 'undefined') {
-        const data = XLSX.write(buildExcelWorkbook(), { bookType: 'xlsx', type: 'array' });
-        const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        return { blob: new Blob([data], { type }), filename: `${safeFileBase()}_평가집계표.xlsx`, type };
-      }
-      return { blob: new Blob([buildCsvReport()], { type: 'text/csv;charset=utf-8;' }), filename: `${safeFileBase()}_평가집계표.csv`, type: 'text/csv' };
+    function buildXlsxFile() {
+      if (typeof XLSX === 'undefined') return null;
+      const data = XLSX.write(buildExcelWorkbook(), { bookType: 'xlsx', type: 'array' });
+      const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      return {
+        blob: new Blob([data], { type }),
+        filename: `${safeFileBase()}_평가집계표.xlsx`,
+        type,
+        mimeCandidates: [type, 'application/vnd.ms-excel', 'application/octet-stream']
+      };
     }
 
-    function downloadCsvReport() {
+    function downloadExcelReport() {
       if (!guardExport()) return null;
-      const f = buildSpreadsheetFile();
+      const f = buildXlsxFile();
+      if (!f) {
+        showToast('엑셀 라이브러리 미로드', '오프라인 상태라 엑셀(.xlsx) 라이브러리를 불러오지 못했습니다. PDF 저장을 이용해 주세요.', 5000);
+        return null;
+      }
       saveBlobAs(f.blob, f.filename);
-      if (f.type === 'text/csv') showToast('엑셀 라이브러리 미로드', '오프라인 상태라 단일 시트 CSV로 저장했습니다. 온라인에서 다시 저장하면 2개 시트 엑셀로 저장됩니다.', 6000);
+      showToast('엑셀 저장 완료', `${f.filename} 파일이 저장되었습니다.`);
       return f;
     }
 
@@ -7167,6 +7856,36 @@ rubric이 없으면 null로 두세요.`;
       document.getElementById('resetSafetyModal').classList.add('hidden');
     }
 
+    function openHelpModal() {
+      const m = document.getElementById('helpGuideModal');
+      if (m) m.classList.remove('hidden');
+    }
+
+    function closeHelpModal() {
+      const m = document.getElementById('helpGuideModal');
+      if (m) m.classList.add('hidden');
+    }
+
+    function trackResetAndClearDefaultKey() {
+      try {
+        const nextCount = (parseInt(localStorage.getItem(LS_RESET_COUNT) || '0', 10) || 0) + 1;
+        localStorage.setItem(LS_RESET_COUNT, String(nextCount));
+        if (nextCount >= GEMINI_KEY_RESET_LIMIT && localStorage.getItem(LS_DEFAULT_KEY_CLEARED) !== '1') {
+          localStorage.setItem(LS_DEFAULT_KEY_CLEARED, '1');
+          localStorage.setItem('smartscore_gemini_api_key', '');
+          if (AppState.aiEngine) AppState.aiEngine.apiKey = '';
+          geminiModelListCache = { key: '', ids: null };
+          const keyInput = document.getElementById('geminiApiKeyInput');
+          if (keyInput) keyInput.value = '';
+          const savedHint = document.getElementById('geminiKeySavedHint');
+          if (savedHint) savedHint.classList.add('hidden');
+          updateAiEngineHeaderBadge();
+          return true;
+        }
+      } catch (e) { console.warn('Reset counter update failed:', e); }
+      return false;
+    }
+
     async function executeScoresOnlyReset() {
       if (!document.getElementById('resetConfirmCheckbox').checked) return;
       closeResetModal();
@@ -7184,20 +7903,23 @@ rubric이 없으면 null로 두세요.`;
       const box = document.getElementById('templateAnalysisBox');
       if (box) box.classList.add('hidden');
 
+      const keyCleared = trackResetAndClearDefaultKey();
       saveAppState();
-      showToast('데이터 초기화 완료', '모든 평가표 이미지, 위원 정보, 점수가 깨끗이 삭제되었습니다.');
+      showToast('데이터 초기화 완료', keyCleared
+        ? '모든 평가표 이미지·점수가 삭제되었고, 초기화 3회 실행으로 기본 API 키가 공백으로 변경되었습니다.'
+        : '모든 평가표 이미지, 위원 정보, 점수가 깨끗이 삭제되었습니다.');
       goToStep(1);
     }
 
     async function executeFullReset() {
       if (!document.getElementById('resetConfirmCheckbox').checked) return;
       closeResetModal();
-      // Full reset wipes evaluation data, not the device's AI engine setup: keep the Gemini key/model settings.
+      // Full reset wipes evaluation data, not the device's AI engine setup or reset counter.
       const keepAi = {};
       try {
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && k.startsWith('smartscore_gemini_')) keepAi[k] = localStorage.getItem(k);
+          if (k && (k.startsWith('smartscore_gemini_') || k === LS_RESET_COUNT)) keepAi[k] = localStorage.getItem(k);
         }
         localStorage.clear();
         Object.entries(keepAi).forEach(([k, v]) => localStorage.setItem(k, v));
@@ -7217,9 +7939,12 @@ rubric이 없으면 null로 두세요.`;
       const box = document.getElementById('templateAnalysisBox');
       if (box) box.classList.add('hidden');
 
+      const keyCleared = trackResetAndClearDefaultKey();
       document.getElementById('headerProjectName').textContent = AppState.settings.projectName;
       saveAppState();
-      showToast('전체 완전 초기화 완료', '모든 데이터가 완전히 삭제되고 최초 설치 상태로 복원되었습니다.');
+      showToast('전체 완전 초기화 완료', keyCleared
+        ? '모든 데이터가 삭제되었고, 초기화 3회 실행으로 기본 API 키가 공백으로 변경되었습니다.'
+        : '모든 데이터가 완전히 삭제되고 최초 설치 상태로 복원되었습니다.');
       goToStep(1);
     }
 

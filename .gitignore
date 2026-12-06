@@ -17,8 +17,8 @@ node_modules
 .pnp
 .pnp.js
 
-# Production build
-dist
+# Production build cache (keep dist/SmartScore.html & PDF deliverable)
+dist/.cache/
 dist-ssr
 
 # Environment variables
